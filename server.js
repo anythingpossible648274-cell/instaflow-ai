@@ -249,11 +249,12 @@ app.post('/api/analyze-video', upload.single('video'), async (req, res) => {
         const ai = new GoogleGenAI({ apiKey });
         const vibe = req.body.vibe || 'viral';
         const filePath = req.file.path;
-        const mimeType = req.file.mimetype;
+        const mimeType = (req.file.mimetype && req.file.mimetype.startsWith('video/')) ? req.file.mimetype : 'video/mp4';
 
         const uploadResult = await ai.files.upload({
             file: filePath,
             mimeType: mimeType,
+            config: { mimeType: mimeType }
         });
 
         let fileState = await ai.files.get({ name: uploadResult.name });
