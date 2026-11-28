@@ -104,7 +104,7 @@ app.post('/api/ig-login', async (req, res) => {
             await page.waitForTimeout(1000);
         }
 
-        // Find username & password inputs (Instagram often omits type="text" on the first input)
+        // Find username & password inputs
         let userInput = page.locator('input[name="username"], input[name="email"], input[aria-label*="username" i], input[aria-label*="Phone number" i], form input:not([type="password"]):not([type="hidden"])').first();
 
         if (!(await userInput.isVisible().catch(() => false))) {
@@ -125,13 +125,13 @@ app.post('/api/ig-login', async (req, res) => {
         }
 
         await userInput.click();
-        await userInput.fill(cleanUser);
+        await userInput.pressSequentially(cleanUser, { delay: 40 });
         await page.waitForTimeout(400);
 
         await passInput.waitFor({ state: 'visible', timeout: 10000 });
         await passInput.click();
-        await passInput.fill(password);
-        await page.waitForTimeout(400);
+        await passInput.pressSequentially(password, { delay: 40 });
+        await page.waitForTimeout(500);
 
         const submitBtn = page.locator('button[type="submit"], button:has-text("Log in"), div[role="button"]:has-text("Log in")').first();
         if (await submitBtn.isVisible().catch(() => false)) {
@@ -140,9 +140,17 @@ app.post('/api/ig-login', async (req, res) => {
             await passInput.press('Enter');
         }
 
-        // Wait up to 15 seconds for login success, checkpoint, or 2FA
-        for (let i = 0; i < 15; i++) {
+        // Wait up to 20 seconds for login success, checkpoint, or 2FA
+        for (let i = 0; i < 20; i++) {
             await page.waitForTimeout(1000);
+
+            // Handle "Save your login info?" screen if it appears
+            const saveInfoBtn = page.locator('button:has-text("Save info"), button:has-text("Not now")').first();
+            if (await saveInfoBtn.isVisible().catch(() => false)) {
+                await saveInfoBtn.click().catch(() => {});
+                await page.waitForTimeout(1500);
+            }
+
             if (await isLoggedIn(context)) {
                 await context.storageState({ path: SESSION_STATE_PATH });
                 await activeBrowser.close();
@@ -155,15 +163,16 @@ app.post('/api/ig-login', async (req, res) => {
             }
 
             const currentUrl = page.url();
-            if (currentUrl.includes('/challenge/') || currentUrl.includes('/two_factor')) {
+            if (currentUrl.includes('/challenge/') || currentUrl.includes('/two_factor') || currentUrl.includes('/accounts/onetap')) {
                 break;
             }
         }
 
         const currentUrl = page.url();
-        const bodyText = await page.locator('body').innerText().catch(() => '');
+        const alertText = (await page.locator('[role="alert"], #slfErrorAlert, p[data-testid="login-error-message"]').first().innerText().catch(() => '')).trim();
+        const bodyText = (await page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ');
 
-        if (bodyText.toLowerCase().includes('password was incorrect') || bodyText.toLowerCase().includes('check your password')) {
+        if (alertText.toLowerCase().includes('password was incorrect') || bodyText.toLowerCase().includes('password was incorrect')) {
             await activeBrowser.close();
             activeBrowser = null;
             return res.status(401).json({ error: 'Incorrect Instagram password. Please check and try again.' });
@@ -175,7 +184,8 @@ app.post('/api/ig-login', async (req, res) => {
             bodyText.toLowerCase().includes('security code') ||
             bodyText.toLowerCase().includes('confirm') ||
             bodyText.toLowerCase().includes('this was me') ||
-            bodyText.toLowerCase().includes('suspicious')
+            bodyText.toLowerCase().includes('suspicious') ||
+            bodyText.toLowerCase().includes('check your notifications')
         ) {
             const sendCodeBtn = page.locator('button:has-text("Send Security Code"), button:has-text("Send Code"), button:has-text("Continue"), button:has-text("This Was Me")').first();
             if (await sendCodeBtn.isVisible().catch(() => false)) {
@@ -189,14 +199,15 @@ app.post('/api/ig-login', async (req, res) => {
 
             return res.status(403).json({
                 checkpoint: true,
-                error: 'Instagram triggered verification! Check your Email/SMS or Instagram App ("This Was Me"), then enter the 6-digit code (or tap Verify after approving).'
+                error: 'Instagram triggered verification! Approve "This Was Me" on your Instagram app or enter the 6-digit Email/SMS code below.'
             });
         }
 
         await activeBrowser.close();
         activeBrowser = null;
+        const reason = alertText || bodyText.slice(0, 160);
         return res.status(401).json({
-            error: `Login did not complete (${currentUrl}). Check credentials or approve the login alert on your phone.`
+            error: `Instagram message: "${reason}" (URL: ${currentUrl})`
         });
 
     } catch (error) {
