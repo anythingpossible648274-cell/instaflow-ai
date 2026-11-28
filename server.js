@@ -272,7 +272,7 @@ app.post('/api/analyze-video', upload.single('video'), async (req, res) => {
         Include a strong hook in the first line, a call-to-action, and 5-7 relevant trending hashtags at the bottom. Return ONLY the caption text.`;
 
         const response = await ai.models.generateContent({
-            model: 'gemini-2.5-flash',
+            model: 'gemini-3.8-flash',
             contents: [
                 {
                     fileData: {
