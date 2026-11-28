@@ -53,6 +53,17 @@ app.post('/api/ig-login', async (req, res) => {
         ig.qe.syncLoginExperiments = async () => ({});
         ig.qe.syncExperiments = async () => ({});
 
+        // Fetch Instagram's password encryption keys directly so login encryption succeeds
+        const headerRes = await fetch('https://i.instagram.com/api/v1/si/fetch_headers/?challenge_type=signup&guid=' + ig.state.uuid, {
+            headers: { 'User-Agent': ig.state.appUserAgent }
+        });
+        const keyId = headerRes.headers.get('ig-set-password-encryption-key-id');
+        const pubKey = headerRes.headers.get('ig-set-password-encryption-pub-key');
+        if (keyId && pubKey) {
+            ig.state.passwordEncryptionKeyId = keyId;
+            ig.state.passwordEncryptionPubKey = pubKey;
+        }
+
         ig.request.end$.subscribe(async () => {
             const serialized = await ig.state.serialize();
             delete serialized.constants;
