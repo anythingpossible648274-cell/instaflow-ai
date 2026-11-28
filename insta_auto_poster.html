@@ -37,7 +37,7 @@
             </div>
             <div class="flex items-center gap-1.5 min-w-0">
                 <span class="text-[9px] font-bold uppercase px-2 py-1 rounded-full bg-blue-100 text-blue-800 border border-blue-300 shrink-0">
-                    Official API
+                    Cloud Queue
                 </span>
                 <div id="userBadge" class="hidden items-center gap-1.5 bg-gray-100 px-2.5 py-1 rounded-full min-w-0">
                     <div class="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse shrink-0"></div>
@@ -103,19 +103,19 @@
                 </button>
             </div>
 
-            <!-- SCREEN 2: UPLOAD & FIXED CAPTION -->
+            <!-- SCREEN 2: CLOUD UPLOAD & QUEUE -->
             <div id="appScreen" class="hidden flex-1 flex flex-col space-y-3">
                 <div>
                     <span class="text-xs font-bold uppercase tracking-wider text-gray-400">1. Select Videos (Batch)</span>
                     <input type="file" id="videoInput" accept="video/*" multiple class="hidden" onchange="handleMultipleVideos(event)">
 
                     <div id="uploadBox" onclick="document.getElementById('videoInput').click()" 
-                        class="mt-1.5 border-2 border-dashed border-gray-300 rounded-2xl p-4 text-center cursor-pointer hover:border-pink-500 hover:bg-pink-50/30 transition flex flex-col items-center justify-center min-h-[115px]">
+                        class="mt-1.5 border-2 border-dashed border-gray-300 rounded-2xl p-4 text-center cursor-pointer hover:border-pink-500 hover:bg-pink-50/30 transition flex flex-col items-center justify-center min-h-[110px]">
                         <div class="w-10 h-10 rounded-full bg-pink-100 text-pink-600 flex items-center justify-center mb-1.5">
-                            <i class="fas fa-layer-group text-base"></i>
+                            <i class="fas fa-cloud-upload-alt text-base"></i>
                         </div>
                         <p class="text-sm font-semibold text-gray-800">Tap to attach multiple videos</p>
-                        <p class="text-[11px] text-gray-400 mt-0.5">Long-press videos in gallery to select multiple</p>
+                        <p class="text-[11px] text-gray-400 mt-0.5">Stores to cloud fast — then you can close browser!</p>
                     </div>
                 </div>
 
@@ -123,17 +123,26 @@
                     <div class="flex justify-between items-center mb-1">
                         <span class="text-xs font-bold uppercase tracking-wider text-gray-400">2. Auto Caption (Applied to All)</span>
                     </div>
-                    <textarea id="fixedCaptionInput" rows="4" class="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800 focus:outline-none focus:border-pink-500 resize-none">Follow for more GTA 6 updates, insane moments and gaming content! 🚀
+                    <textarea id="fixedCaptionInput" rows="3" class="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800 focus:outline-none focus:border-pink-500 resize-none">Follow for more GTA 6 updates, insane moments and gaming content! 🚀
 
 #GTA6 #GTAVI #GrandTheftAuto6 #RockstarGames #ViceCity #GTA6Gameplay #GTA6Trailer #GTA6Updates #Gaming #GamingReels #GamerLife #GamingCommunity #OpenWorldGames #ViralReels #ExplorePage</textarea>
+                </div>
+
+                <!-- Safe to Close Banner once stored on cloud -->
+                <div id="cloudSafeBanner" class="hidden bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 flex items-center gap-2.5 text-emerald-800">
+                    <i class="fas fa-cloud-check text-emerald-600 text-base shrink-0"></i>
+                    <div class="text-[11px] leading-tight">
+                        <p class="font-bold">Stored on Cloud Server!</p>
+                        <p class="text-emerald-700">You can close Chrome or turn off data now — Reels will keep publishing automatically.</p>
+                    </div>
                 </div>
 
                 <div id="queueSection" class="hidden flex-1 flex flex-col space-y-2 overflow-hidden">
                     <div class="flex justify-between items-center">
                         <span id="queueCountLabel" class="text-xs font-bold uppercase tracking-wider text-gray-500">Queue (0 Videos)</span>
                         <div class="flex items-center gap-3">
-                            <button id="clearQueueBtn" onclick="resetQueue()" class="text-xs font-semibold text-gray-400 hover:text-red-500">
-                                Clear
+                            <button id="clearQueueBtn" onclick="clearAllQueue()" class="text-xs font-semibold text-gray-400 hover:text-red-500">
+                                Clear Done
                             </button>
                             <button id="addMoreBtn" onclick="document.getElementById('videoInput').click()" class="text-xs font-semibold text-pink-600 hover:underline">
                                 + Add More
@@ -145,10 +154,10 @@
                 </div>
 
                 <div class="mt-auto pt-1">
-                    <button id="postBtn" onclick="startBatchAutoUpload()" disabled
+                    <button id="postBtn" onclick="sendLocalVideosToCloud()" disabled
                         class="w-full py-3.5 px-4 bg-gray-300 text-gray-500 font-semibold rounded-xl transition flex items-center justify-center gap-2 cursor-not-allowed">
-                        <i class="fas fa-rocket"></i>
-                        <span id="postBtnText">Upload & Auto-Post All</span>
+                        <i class="fas fa-cloud-upload-alt"></i>
+                        <span id="postBtnText">Send to Cloud & Auto-Post</span>
                     </button>
                 </div>
             </div>
@@ -161,7 +170,7 @@
                 <div>
                     <h2 class="text-xl font-bold text-gray-900">All Reels Published!</h2>
                     <p class="text-xs text-gray-500 mt-1">
-                        <span id="totalPostedCount" class="font-bold text-gray-800">0</span> Reels were published one-by-one to <span id="postedHandle" class="font-semibold text-gray-800">@creator</span>
+                        <span id="totalPostedCount" class="font-bold text-gray-800">0</span> Reels were published automatically to <span id="postedHandle" class="font-semibold text-gray-800">@creator</span>
                     </p>
                 </div>
 
@@ -179,8 +188,10 @@
         let currentUsername = "";
         let savedIgUserId = "";
         let savedAccessToken = "";
-        let videoQueue = [];
-        let isProcessingBatch = false;
+        let localQueue = [];     // Files still on phone waiting to transfer to cloud
+        let cloudJobsList = [];  // Jobs already safely stored on Render server
+        let isTransferringToCloud = false;
+        let pollTimer = null;
 
         window.addEventListener('DOMContentLoaded', () => {
             const urlInput = document.getElementById('backendUrlInput');
@@ -202,6 +213,8 @@
                 document.getElementById('userBadge').classList.add('flex');
                 document.getElementById('loginScreen').classList.add('hidden');
                 document.getElementById('appScreen').classList.remove('hidden');
+
+                startCloudSyncLoop();
             }
         });
 
@@ -258,6 +271,8 @@
                 document.getElementById('userBadge').classList.add('flex');
                 document.getElementById('loginScreen').classList.add('hidden');
                 document.getElementById('appScreen').classList.remove('hidden');
+
+                startCloudSyncLoop();
             } catch (err) {
                 showToast(`Connection Failed: ${err.message}`, true);
             } finally {
@@ -267,12 +282,14 @@
         }
 
         function logout() {
-            if (isProcessingBatch) {
-                showToast("Please wait until the current upload batch finishes.", true);
+            if (isTransferringToCloud) {
+                showToast("Please wait a few seconds until videos finish saving to cloud.", true);
                 return;
             }
+            if (pollTimer) clearInterval(pollTimer);
             hideToast();
-            resetQueue();
+            localQueue = [];
+            cloudJobsList = [];
             localStorage.removeItem('instaflow_api_user');
             localStorage.removeItem('instaflow_api_id');
             localStorage.removeItem('instaflow_api_token');
@@ -283,115 +300,195 @@
             document.getElementById('loginScreen').classList.remove('hidden');
         }
 
+        function startCloudSyncLoop() {
+            if (pollTimer) clearInterval(pollTimer);
+            fetchCloudJobs();
+            pollTimer = setInterval(fetchCloudJobs, 3000);
+        }
+
+        async function fetchCloudJobs() {
+            if (!savedIgUserId) return;
+            const backendUrl = document.getElementById('backendUrlInput').value.trim();
+            try {
+                const res = await fetch(`${backendUrl}/api/cloud-jobs?igUserId=${encodeURIComponent(savedIgUserId)}`);
+                if (!res.ok) return;
+                const data = await res.json();
+                cloudJobsList = data.jobs || [];
+                renderCombinedQueue();
+            } catch {}
+        }
+
         function handleMultipleVideos(event) {
             hideToast();
             const files = Array.from(event.target.files);
             if (!files.length) return;
 
             files.forEach((file, idx) => {
-                videoQueue.push({
+                localQueue.push({
                     id: Date.now() + '_' + idx + '_' + Math.random().toString(36).slice(2, 6),
                     file,
-                    status: 'waiting',
-                    caption: '',
+                    status: 'local_waiting',
                     errorMsg: ''
                 });
             });
 
             event.target.value = "";
-            renderQueue();
-            showToast(`${files.length} video${files.length > 1 ? 's' : ''} added! Queue total: ${videoQueue.length}`);
+            renderCombinedQueue();
+            showToast(`${files.length} video${files.length > 1 ? 's' : ''} ready to store in cloud!`);
         }
 
-        function removeVideoFromQueue(id) {
-            if (isProcessingBatch) return;
-            videoQueue = videoQueue.filter(item => item.id !== id);
-            renderQueue();
+        function removeLocalVideo(id) {
+            if (isTransferringToCloud) return;
+            localQueue = localQueue.filter(item => item.id !== id);
+            renderCombinedQueue();
         }
 
-        async function retrySingleVideo(id) {
-            if (isProcessingBatch) return;
-            const item = videoQueue.find(v => v.id === id);
-            if (!item) return;
-            item.status = 'waiting';
-            item.errorMsg = '';
-            renderQueue();
-            await startBatchAutoUpload();
+        async function retryCloudJob(jobId) {
+            const backendUrl = document.getElementById('backendUrlInput').value.trim();
+            try {
+                const res = await fetch(`${backendUrl}/api/retry-job/${encodeURIComponent(jobId)}`, { method: 'POST' });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Retry failed');
+                showToast("Retrying directly from cloud server!");
+                fetchCloudJobs();
+            } catch (err) {
+                showToast(err.message, true);
+            }
         }
 
-        function resetQueue() {
-            if (isProcessingBatch) return;
-            videoQueue = [];
-            isProcessingBatch = false;
-            renderQueue();
+        async function clearAllQueue() {
+            if (isTransferringToCloud) return;
+            localQueue = [];
+            const backendUrl = document.getElementById('backendUrlInput').value.trim();
+            try {
+                await fetch(`${backendUrl}/api/clear-jobs`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ igUserId: savedIgUserId })
+                });
+            } catch {}
+            await fetchCloudJobs();
         }
 
-        function renderQueue() {
+        function renderCombinedQueue() {
             const uploadBox = document.getElementById('uploadBox');
             const queueSection = document.getElementById('queueSection');
             const listEl = document.getElementById('videoQueueList');
             const countLabel = document.getElementById('queueCountLabel');
             const postBtn = document.getElementById('postBtn');
             const postBtnText = document.getElementById('postBtnText');
-            const addMoreBtn = document.getElementById('addMoreBtn');
-            const clearQueueBtn = document.getElementById('clearQueueBtn');
+            const cloudSafeBanner = document.getElementById('cloudSafeBanner');
 
-            if (videoQueue.length === 0) {
+            const totalItems = cloudJobsList.length + localQueue.length;
+            const activeCloudJobs = cloudJobsList.filter(j => j.status === 'queued' || j.status === 'posting').length;
+
+            // Show "Safe to close browser / turn off data" banner whenever videos are safely in cloud and none left on phone!
+            if (localQueue.length === 0 && activeCloudJobs > 0 && !isTransferringToCloud) {
+                cloudSafeBanner.classList.remove('hidden');
+            } else {
+                cloudSafeBanner.classList.add('hidden');
+            }
+
+            if (totalItems === 0) {
                 uploadBox.classList.remove('hidden');
                 queueSection.classList.add('hidden');
                 postBtn.disabled = true;
                 postBtn.className = "w-full py-3.5 px-4 bg-gray-300 text-gray-500 font-semibold rounded-xl transition flex items-center justify-center gap-2 cursor-not-allowed";
-                postBtnText.innerText = "Upload & Auto-Post All";
+                postBtnText.innerText = "Send to Cloud & Auto-Post";
                 return;
             }
 
             uploadBox.classList.add('hidden');
             queueSection.classList.remove('hidden');
-            countLabel.innerText = `Queue (${videoQueue.length} Video${videoQueue.length > 1 ? 's' : ''})`;
-            addMoreBtn.style.display = isProcessingBatch ? 'none' : 'inline';
-            clearQueueBtn.style.display = isProcessingBatch ? 'none' : 'inline';
+            countLabel.innerText = `Queue (${totalItems} Video${totalItems > 1 ? 's' : ''})`;
 
-            listEl.innerHTML = videoQueue.map((item, index) => {
+            let html = '';
+            let counter = 0;
+
+            // 1. Render Cloud Jobs (Already stored on server)
+            cloudJobsList.forEach(job => {
+                counter++;
                 let badgeHtml = '';
                 let borderClass = 'border-gray-200 bg-gray-50';
 
-                if (item.status === 'waiting') {
-                    badgeHtml = `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-gray-200 text-gray-700">Waiting #${index + 1}</span>`;
-                } else if (item.status === 'posting') {
+                if (job.status === 'queued') {
+                    borderClass = 'border-blue-200 bg-blue-50/50';
+                    badgeHtml = `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700"><i class="fas fa-cloud"></i> Stored in Cloud</span>`;
+                } else if (job.status === 'posting') {
                     borderClass = 'border-pink-300 bg-pink-50/60';
-                    badgeHtml = `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-pink-100 text-pink-700 flex items-center gap-1"><i class="fas fa-spinner fa-spin"></i> Publishing Reel...</span>`;
-                } else if (item.status === 'done') {
+                    badgeHtml = `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-pink-100 text-pink-700 flex items-center gap-1"><i class="fas fa-spinner fa-spin"></i> Cloud Publishing...</span>`;
+                } else if (job.status === 'done') {
                     borderClass = 'border-emerald-300 bg-emerald-50/50';
                     badgeHtml = `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700"><i class="fas fa-check"></i> Live Reel</span>`;
-                } else if (item.status === 'error') {
+                } else if (job.status === 'error') {
                     borderClass = 'border-red-300 bg-red-50/60';
                     badgeHtml = `
                         <div class="flex items-center gap-1">
                             <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-red-100 text-red-700"><i class="fas fa-exclamation-circle"></i> Failed</span>
-                            ${!isProcessingBatch ? `<button onclick="retrySingleVideo('${item.id}')" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-gray-900 text-white hover:bg-pink-600 transition"><i class="fas fa-redo"></i> Retry</button>` : ''}
+                            <button onclick="retryCloudJob('${job.jobId}')" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-gray-900 text-white hover:bg-pink-600 transition"><i class="fas fa-redo"></i> Retry</button>
                         </div>
                     `;
                 }
 
-                const shortName = item.file.name.length > 22 ? item.file.name.substring(0, 19) + '...' : item.file.name;
-                const sizeMB = (item.file.size / (1024 * 1024)).toFixed(1);
+                const shortName = job.originalName.length > 21 ? job.originalName.substring(0, 18) + '...' : job.originalName;
+                const sizeMB = (job.fileSize / (1024 * 1024)).toFixed(1);
 
-                return `
+                html += `
                     <div class="p-3 rounded-xl border ${borderClass} transition-all space-y-1.5">
                         <div class="flex items-center justify-between gap-2">
                             <div class="flex items-center gap-2 min-w-0">
                                 <div class="w-8 h-8 rounded-lg bg-gray-900 text-white flex items-center justify-center shrink-0 text-xs font-bold">
-                                    ${index + 1}
+                                    ${counter}
                                 </div>
                                 <div class="min-w-0">
                                     <p class="text-xs font-semibold text-gray-800 truncate">${shortName}</p>
-                                    <p class="text-[10px] text-gray-400">${sizeMB} MB</p>
+                                    <p class="text-[10px] text-gray-400">${sizeMB} MB • Cloud</p>
                                 </div>
                             </div>
                             <div class="flex items-center gap-1.5 shrink-0">
                                 ${badgeHtml}
-                                ${!isProcessingBatch && item.status === 'waiting' ? `
-                                    <button onclick="removeVideoFromQueue('${item.id}')" class="text-gray-400 hover:text-red-500 p-1">
+                            </div>
+                        </div>
+                        ${job.errorMsg ? `<p class="text-[11px] text-red-600 break-words">${job.errorMsg}</p>` : ''}
+                    </div>
+                `;
+            });
+
+            // 2. Render Local Phone Files waiting to transfer to Cloud
+            localQueue.forEach(item => {
+                counter++;
+                let badgeHtml = '';
+                let borderClass = 'border-gray-200 bg-gray-50';
+
+                if (item.status === 'local_waiting') {
+                    badgeHtml = `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-gray-200 text-gray-700">On Phone</span>`;
+                } else if (item.status === 'transferring') {
+                    borderClass = 'border-amber-300 bg-amber-50/60';
+                    badgeHtml = `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 flex items-center gap-1"><i class="fas fa-arrow-up"></i> Saving to Cloud...</span>`;
+                } else if (item.status === 'local_error') {
+                    borderClass = 'border-red-300 bg-red-50/60';
+                    badgeHtml = `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-red-100 text-red-700">Transfer Failed</span>`;
+                }
+
+                const shortName = item.file.name.length > 21 ? item.file.name.substring(0, 18) + '...' : item.file.name;
+                const sizeMB = (item.file.size / (1024 * 1024)).toFixed(1);
+
+                html += `
+                    <div class="p-3 rounded-xl border ${borderClass} transition-all space-y-1.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <div class="w-8 h-8 rounded-lg bg-gray-700 text-white flex items-center justify-center shrink-0 text-xs font-bold">
+                                    ${counter}
+                                </div>
+                                <div class="min-w-0">
+                                    <p class="text-xs font-semibold text-gray-800 truncate">${shortName}</p>
+                                    <p class="text-[10px] text-gray-400">${sizeMB} MB • Phone</p>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                ${badgeHtml}
+                                ${!isTransferringToCloud && item.status !== 'transferring' ? `
+                                    <button onclick="removeLocalVideo('${item.id}')" class="text-gray-400 hover:text-red-500 p-1">
                                         <i class="fas fa-trash-alt text-xs"></i>
                                     </button>
                                 ` : ''}
@@ -400,122 +497,100 @@
                         ${item.errorMsg ? `<p class="text-[11px] text-red-600 break-words">${item.errorMsg}</p>` : ''}
                     </div>
                 `;
-            }).join('');
+            });
 
-            const pendingOrFailed = videoQueue.filter(v => v.status !== 'done').length;
-            const failedCount = videoQueue.filter(v => v.status === 'error').length;
+            listEl.innerHTML = html;
 
-            if (isProcessingBatch) {
+            if (isTransferringToCloud) {
                 postBtn.disabled = true;
-                postBtn.className = "w-full py-3.5 px-4 bg-gray-900 text-white font-semibold rounded-xl transition flex items-center justify-center gap-2 cursor-wait";
-                postBtnText.innerText = "Publishing Reels... Keep Open";
-            } else if (failedCount > 0) {
+                postBtn.className = "w-full py-3.5 px-4 bg-amber-600 text-white font-semibold rounded-xl transition flex items-center justify-center gap-2 cursor-wait";
+                postBtnText.innerText = `Saving to Cloud (${localQueue.length} left)...`;
+            } else if (localQueue.length > 0) {
                 postBtn.disabled = false;
+                postBtn.onclick = sendLocalVideosToCloud;
                 postBtn.className = "w-full py-3.5 px-4 ig-gradient text-white font-semibold rounded-xl shadow-md hover:opacity-95 transition flex items-center justify-center gap-2 cursor-pointer";
-                postBtnText.innerText = `Retry Failed (${failedCount} Video${failedCount > 1 ? 's' : ''})`;
+                postBtnText.innerText = `Save ${localQueue.length} Video${localQueue.length > 1 ? 's' : ''} to Cloud & Post`;
+            } else if (activeCloudJobs > 0) {
+                postBtn.disabled = true;
+                postBtn.className = "w-full py-3.5 px-4 bg-emerald-600 text-white font-semibold rounded-xl transition flex items-center justify-center gap-2";
+                postBtnText.innerText = `Cloud Auto-Posting (${activeCloudJobs} Active)...`;
             } else {
                 postBtn.disabled = false;
-                postBtn.className = "w-full py-3.5 px-4 ig-gradient text-white font-semibold rounded-xl shadow-md hover:opacity-95 transition flex items-center justify-center gap-2 cursor-pointer";
-                postBtnText.innerText = `Upload & Auto-Post (${pendingOrFailed} Reel${pendingOrFailed > 1 ? 's' : ''})`;
+                postBtn.onclick = () => document.getElementById('videoInput').click();
+                postBtn.className = "w-full py-3.5 px-4 bg-gray-900 text-white font-semibold rounded-xl transition flex items-center justify-center gap-2 cursor-pointer";
+                postBtnText.innerText = "+ Add More Videos";
             }
         }
 
-        async function startBatchAutoUpload() {
-            if (isProcessingBatch || videoQueue.length === 0) return;
+        // Fast 4x Parallel Transfer from Phone to Render Cloud Storage (takes ~2-3s per video!)
+        async function sendLocalVideosToCloud() {
+            if (isTransferringToCloud || localQueue.length === 0) return;
             hideToast();
-            isProcessingBatch = true;
+            isTransferringToCloud = true;
 
-            videoQueue.forEach(item => {
-                if (item.status === 'error') {
-                    item.status = 'waiting';
+            localQueue.forEach(item => {
+                if (item.status === 'local_error') {
+                    item.status = 'local_waiting';
                     item.errorMsg = '';
                 }
             });
-            renderQueue();
+            renderCombinedQueue();
 
             const fixedCaption = document.getElementById('fixedCaptionInput').value.trim();
             const backendUrl = document.getElementById('backendUrlInput').value.trim();
 
-            // Turbo Pipeline: Fire uploads with a fast 2-second stagger so Meta processes them in parallel!
-            const pendingItems = videoQueue.filter(item => item.status !== 'done');
-
-            const uploadWorker = async (item) => {
+            const transferWorker = async (item) => {
                 try {
-                    item.caption = fixedCaption;
-                    item.status = 'posting';
-                    renderQueue();
+                    item.status = 'transferring';
+                    renderCombinedQueue();
 
-                    const pubForm = new FormData();
-                    pubForm.append('video', item.file);
-                    pubForm.append('caption', fixedCaption);
-                    pubForm.append('igUserId', savedIgUserId);
-                    pubForm.append('accessToken', savedAccessToken);
-                    pubForm.append('serverBaseUrl', backendUrl);
+                    const form = new FormData();
+                    form.append('video', item.file);
+                    form.append('caption', fixedCaption);
+                    form.append('igUserId', savedIgUserId);
+                    form.append('accessToken', savedAccessToken);
+                    form.append('serverBaseUrl', backendUrl);
+                    form.append('originalName', item.file.name);
+                    form.append('fileSize', String(item.file.size));
 
-                    const pubRes = await fetch(`${backendUrl}/api/publish-instagram`, {
+                    const res = await fetch(`${backendUrl}/api/enqueue-reel`, {
                         method: 'POST',
-                        body: pubForm
+                        body: form
                     });
-                    const pubData = await pubRes.json();
-                    if (!pubRes.ok) throw new Error(pubData.error || 'Instagram publish failed');
+                    const data = await res.json();
+                    if (!res.ok) throw new Error(data.error || 'Transfer failed');
 
-                    item.status = 'done';
-                    renderQueue();
+                    // Remove from localQueue immediately since it's now safely stored in Cloud!
+                    localQueue = localQueue.filter(v => v.id !== item.id);
+                    if (data.job) cloudJobsList.push(data.job);
+                    renderCombinedQueue();
                 } catch (err) {
-                    item.status = 'error';
+                    item.status = 'local_error';
                     item.errorMsg = err.message;
-                    renderQueue();
+                    renderCombinedQueue();
                 }
             };
 
-            // Process in fast parallel waves of 2 Reels at a time with 2s stagger
-            const CONCURRENCY = 2;
-            for (let i = 0; i < pendingItems.length; i += CONCURRENCY) {
-                const chunk = pendingItems.slice(i, i + CONCURRENCY);
-                await Promise.all(
-                    chunk.map((item, idx) =>
-                        new Promise(r => setTimeout(r, idx * 2000)).then(() => uploadWorker(item))
-                    )
-                );
+            // Transfer 4 videos at once so all files store on Cloud in seconds!
+            const snapshot = [...localQueue];
+            const TRANSFER_CONCURRENCY = 4;
+            for (let i = 0; i < snapshot.length; i += TRANSFER_CONCURRENCY) {
+                const chunk = snapshot.slice(i, i + TRANSFER_CONCURRENCY);
+                await Promise.all(chunk.map(item => transferWorker(item)));
             }
 
-            isProcessingBatch = false;
-            renderQueue();
+            isTransferringToCloud = false;
+            await fetchCloudJobs();
 
-            const successCount = videoQueue.filter(v => v.status === 'done').length;
-            const failedCount = videoQueue.filter(v => v.status === 'error').length;
-
-            if (failedCount === 0 && successCount > 0) {
-                showBatchSuccessScreen(successCount);
-            } else if (successCount > 0 && failedCount > 0) {
-                showToast(`${successCount} Reel published, ${failedCount} failed! Tap Retry below.`, true);
+            if (localQueue.length === 0) {
+                showToast("All videos stored in Cloud! You can close Chrome or turn off net now.");
             } else {
-                showToast("Uploads failed. Check the error message on each video below.", true);
+                showToast(`${localQueue.length} video(s) didn't finish transferring. Tap button to retry.`, true);
             }
         }
 
-        function showBatchSuccessScreen(successCount) {
-            document.getElementById('appScreen').classList.add('hidden');
-            document.getElementById('successScreen').classList.remove('hidden');
-            document.getElementById('totalPostedCount').innerText = successCount;
-            document.getElementById('postedHandle').innerText = currentUsername;
-
-            const summaryEl = document.getElementById('batchSummaryList');
-            summaryEl.innerHTML = videoQueue
-                .filter(v => v.status === 'done')
-                .map((item, idx) => `
-                    <div class="bg-gray-50 border border-gray-200 rounded-xl p-3 space-y-1">
-                        <div class="flex items-center justify-between">
-                            <span class="text-xs font-bold text-gray-800">#${idx + 1} ${item.file.name}</span>
-                            <span class="text-[10px] text-emerald-600 font-semibold">Live Reel</span>
-                        </div>
-                        <p class="text-[11px] text-gray-600 line-clamp-2">${item.caption}</p>
-                    </div>
-                `).join('');
-        }
-
-        function resetAppForNewPost() {
-            resetQueue();
+        async function resetAppForNewPost() {
+            await clearAllQueue();
             document.getElementById('successScreen').classList.add('hidden');
             document.getElementById('appScreen').classList.remove('hidden');
         }
