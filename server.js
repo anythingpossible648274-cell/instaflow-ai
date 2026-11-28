@@ -1,435 +1,351 @@
-// server.js - Complete Backend for InstaFlow AI (Modern Web API + Fast Gemini Vision)
+// server.js - Real Chrome Browser (Playwright) Instagram Login & Reel Auto-Poster
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const multer = require('multer');
 const fs = require('fs');
 const path = require('path');
-const { GoogleGenAI } = require('@google/genai');
+const { chromium } = require('playwright');
 
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 
-// Serve the HTML frontend directly when visiting the root URL
 app.get('/', (req, res) => {
     res.sendFile(path.join(__dirname, 'insta_auto_poster.html'));
 });
 
-// Ensure uploads directory exists
 const uploadDir = path.join(__dirname, 'uploads');
-if (!fs.existsSync(uploadDir)) {
-    fs.mkdirSync(uploadDir);
-}
+if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir);
 
-const upload = multer({
-    dest: uploadDir,
-    limits: { fileSize: 100 * 1024 * 1024 }
+const storage = multer.diskStorage({
+    destination: (req, file, cb) => cb(null, uploadDir),
+    filename: (req, file, cb) => {
+        const ext = path.extname(file.originalname) || '.mp4';
+        cb(null, `reel_${Date.now()}_${Math.floor(Math.random() * 10000)}${ext}`);
+    }
 });
 
-const SESSION_FILE = path.join(__dirname, 'ig_web_session.json');
-const IG_WEB_APP_ID = '936619743392459';
-const WEB_USER_AGENT = 'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36';
+const upload = multer({ storage, limits: { fileSize: 100 * 1024 * 1024 } });
 
-function mergeCookies(existingJar, setCookieHeaders) {
-    const jar = { ...existingJar };
-    if (!Array.isArray(setCookieHeaders)) return jar;
-    for (const raw of setCookieHeaders) {
-        const firstPart = raw.split(';')[0];
-        const eqIdx = firstPart.indexOf('=');
-        if (eqIdx > 0) {
-            const key = firstPart.slice(0, eqIdx).trim();
-            const val = firstPart.slice(eqIdx + 1).trim();
-            if (val && val !== '""') {
-                jar[key] = val;
-            }
-        }
+const SESSION_STATE_PATH = path.join(__dirname, 'ig_chrome_state.json');
+
+let activeBrowser = null;
+let pendingContext = null;
+let pendingPage = null;
+let pendingUsername = '';
+
+async function launchRealChrome(useSavedState = false) {
+    if (activeBrowser) {
+        try { await activeBrowser.close(); } catch {}
+        activeBrowser = null;
     }
-    return jar;
-}
 
-function cookieHeaderFromJar(jar) {
-    return Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ');
-}
+    const browser = await chromium.launch({
+        headless: true,
+        args: [
+            '--no-sandbox',
+            '--disable-setuid-sandbox',
+            '--disable-dev-shm-usage',
+            '--disable-blink-features=AutomationControlled'
+        ]
+    });
 
-function saveWebSession(sessionData) {
-    fs.writeFileSync(SESSION_FILE, JSON.stringify(sessionData, null, 2));
-}
+    const contextOptions = {
+        viewport: { width: 412, height: 915 },
+        userAgent: 'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+        locale: 'en-IN',
+        timezoneId: 'Asia/Kolkata',
+        isMobile: true,
+        hasTouch: true
+    };
 
-function loadWebSession() {
-    if (!fs.existsSync(SESSION_FILE)) return null;
-    try {
-        return JSON.parse(fs.readFileSync(SESSION_FILE, 'utf8'));
-    } catch {
-        return null;
+    if (useSavedState && fs.existsSync(SESSION_STATE_PATH)) {
+        contextOptions.storageState = SESSION_STATE_PATH;
     }
+
+    const context = await browser.newContext(contextOptions);
+    await context.addInitScript(() => {
+        Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+    });
+
+    activeBrowser = browser;
+    return { browser, context };
 }
 
-// ENDPOINT 0: One-Time Instagram Login via Modern Web API
+async function isLoggedIn(context) {
+    const cookies = await context.cookies('https://www.instagram.com');
+    return cookies.some((c) => c.name === 'sessionid' && c.value);
+}
+
+// ENDPOINT 1: Real Chrome Instagram Login
 app.post('/api/ig-login', async (req, res) => {
     const { username, password } = req.body;
     if (!username || !password) {
-        return res.status(400).json({ error: 'Username and password are required.' });
+        return res.status(400).json({ error: 'Instagram username and password are required.' });
     }
 
+    const cleanUser = username.replace('@', '').trim();
+
     try {
-        const cleanUser = username.replace('@', '').trim();
-        let cookies = {};
+        const { context } = await launchRealChrome(false);
+        const page = await context.newPage();
 
-        const initRes = await fetch('https://www.instagram.com/api/v1/web/data/shared_data/', {
-            method: 'GET',
-            headers: {
-                'User-Agent': WEB_USER_AGENT,
-                'X-IG-App-ID': IG_WEB_APP_ID,
-                'Accept': '*/*',
-                'Referer': 'https://www.instagram.com/accounts/login/',
-            }
+        await page.goto('https://www.instagram.com/accounts/login/', {
+            waitUntil: 'domcontentloaded',
+            timeout: 45000
         });
+        await page.waitForTimeout(2500);
 
-        const initSetCookies = initRes.headers.getSetCookie ? initRes.headers.getSetCookie() : [];
-        cookies = mergeCookies(cookies, initSetCookies);
-
-        let csrfToken = cookies.csrftoken || '';
-        if (!csrfToken) {
-            const homeRes = await fetch('https://www.instagram.com/accounts/login/', {
-                headers: { 'User-Agent': WEB_USER_AGENT }
-            });
-            const homeCookies = homeRes.headers.getSetCookie ? homeRes.headers.getSetCookie() : [];
-            cookies = mergeCookies(cookies, homeCookies);
-            const html = await homeRes.text();
-            const match = html.match(/"csrf_token":"([^"]+)"/);
-            csrfToken = cookies.csrftoken || (match ? match[1] : 'missing');
-            cookies.csrftoken = csrfToken;
+        // Dismiss cookie banner if shown
+        const allowCookiesBtn = page.locator('button:has-text("Allow all cookies"), button:has-text("Accept")').first();
+        if (await allowCookiesBtn.isVisible().catch(() => false)) {
+            await allowCookiesBtn.click().catch(() => {});
+            await page.waitForTimeout(1000);
         }
 
-        const timestamp = Math.floor(Date.now() / 1000);
-        const encPassword = `#PWD_INSTAGRAM_BROWSER:0:${timestamp}:${password}`;
+        const userInput = page.locator('input[name="username"]').first();
+        const passInput = page.locator('input[name="password"]').first();
 
-        const formBody = new URLSearchParams({
-            enc_password: encPassword,
-            username: cleanUser,
-            queryParams: '{}',
-            optIntoOneTap: 'false',
-            trustedDeviceRecords: '{}'
-        });
+        await userInput.waitFor({ state: 'visible', timeout: 15000 });
+        await userInput.fill(cleanUser);
+        await page.waitForTimeout(500);
+        await passInput.fill(password);
+        await page.waitForTimeout(500);
 
-        const loginRes = await fetch('https://www.instagram.com/api/v1/web/accounts/login/ajax/', {
-            method: 'POST',
-            headers: {
-                'User-Agent': WEB_USER_AGENT,
-                'X-IG-App-ID': IG_WEB_APP_ID,
-                'X-CSRFToken': csrfToken,
-                'X-Requested-With': 'XMLHttpRequest',
-                'X-Instagram-AJAX': '1018562341',
-                'Content-Type': 'application/x-www-form-urlencoded',
-                'Cookie': cookieHeaderFromJar(cookies),
-                'Referer': 'https://www.instagram.com/accounts/login/',
-                'Origin': 'https://www.instagram.com'
-            },
-            body: formBody.toString()
-        });
+        await page.locator('button[type="submit"]').first().click();
 
-        const loginSetCookies = loginRes.headers.getSetCookie ? loginRes.headers.getSetCookie() : [];
-        cookies = mergeCookies(cookies, loginSetCookies);
-
-        const loginData = await loginRes.json();
-
-        if (loginData.authenticated) {
-            saveWebSession({
-                username: cleanUser,
-                userId: loginData.userId,
-                cookies
-            });
-
-            return res.json({
-                success: true,
-                username: cleanUser,
-                message: 'Logged in and session saved!'
-            });
-        }
-
-        if (loginData.message === 'checkpoint_required' || loginData.checkpoint_url) {
-            const cpUrl = loginData.checkpoint_url.startsWith('http')
-                ? loginData.checkpoint_url
-                : `https://www.instagram.com${loginData.checkpoint_url}`;
-
-            // Step 1: GET the checkpoint page first so Instagram initializes the challenge & sends notification/options
-            try {
-                const cpGet = await fetch(cpUrl, {
-                    method: 'GET',
-                    headers: {
-                        'User-Agent': WEB_USER_AGENT,
-                        'Cookie': cookieHeaderFromJar(cookies),
-                        'Referer': 'https://www.instagram.com/accounts/login/'
-                    }
+        // Wait up to 14 seconds for redirect, checkpoint, 2FA, or error message
+        for (let i = 0; i < 14; i++) {
+            await page.waitForTimeout(1000);
+            if (await isLoggedIn(context)) {
+                await context.storageState({ path: SESSION_STATE_PATH });
+                await activeBrowser.close();
+                activeBrowser = null;
+                return res.json({
+                    success: true,
+                    username: cleanUser,
+                    message: `Logged in as @${cleanUser} via Real Chrome!`
                 });
-                cookies = mergeCookies(cookies, cpGet.headers.getSetCookie ? cpGet.headers.getSetCookie() : []);
-                csrfToken = cookies.csrftoken || csrfToken;
-            } catch (e) {}
-
-            // Step 2: Trigger Email ('1') and SMS ('0') verification code
-            for (const choice of ['1', '0']) {
-                try {
-                    const chRes = await fetch(cpUrl, {
-                        method: 'POST',
-                        headers: {
-                            'User-Agent': WEB_USER_AGENT,
-                            'X-IG-App-ID': IG_WEB_APP_ID,
-                            'X-CSRFToken': csrfToken,
-                            'X-Requested-With': 'XMLHttpRequest',
-                            'Content-Type': 'application/x-www-form-urlencoded',
-                            'Cookie': cookieHeaderFromJar(cookies),
-                            'Referer': cpUrl
-                        },
-                        body: new URLSearchParams({ choice }).toString()
-                    });
-                    const chJson = await chRes.json();
-                    if (chJson.status === 'ok') break;
-                } catch (e) {}
             }
 
-            return res.json({
-                checkpointRequired: true,
-                checkpointUrl: cpUrl,
-                isTwoFactor: false,
-                cookies,
-                csrfToken,
-                username: cleanUser,
-                message: 'Check your Email/SMS (or Instagram App "This Was Me") and enter the 6-digit code below!'
+            const currentUrl = page.url();
+            if (currentUrl.includes('/challenge/') || currentUrl.includes('/two_factor')) {
+                break;
+            }
+        }
+
+        const currentUrl = page.url();
+        const bodyText = await page.locator('body').innerText().catch(() => '');
+
+        // Check for wrong password
+        if (bodyText.toLowerCase().includes('password was incorrect') || bodyText.toLowerCase().includes('check your password')) {
+            await activeBrowser.close();
+            activeBrowser = null;
+            return res.status(401).json({ error: 'Incorrect Instagram password. Please check and try again.' });
+        }
+
+        // If on checkpoint / challenge / two_factor, keep browser open and trigger Send Code if button exists
+        if (currentUrl.includes('/challenge/') || currentUrl.includes('/two_factor') || bodyText.toLowerCase().includes('security code') || bodyText.toLowerCase().includes('confirm') || bodyText.toLowerCase().includes('this was me')) {
+            const sendCodeBtn = page.locator('button:has-text("Send Security Code"), button:has-text("Send Code"), button:has-text("Continue"), button:has-text("This Was Me")').first();
+            if (await sendCodeBtn.isVisible().catch(() => false)) {
+                await sendCodeBtn.click().catch(() => {});
+                await page.waitForTimeout(2000);
+            }
+
+            pendingContext = context;
+            pendingPage = page;
+            pendingUsername = cleanUser;
+
+            return res.status(403).json({
+                checkpoint: true,
+                error: 'Instagram triggered verification! Check your Email/SMS or Instagram App ("This Was Me"), then enter the 6-digit code (or tap Verify after approving).'
             });
         }
 
-        if (loginData.two_factor_required) {
-            const tfInfo = loginData.two_factor_info || {};
-            return res.json({
-                checkpointRequired: true,
-                checkpointUrl: 'https://www.instagram.com/api/v1/web/accounts/login/ajax/two_factor/',
-                isTwoFactor: true,
-                twoFactorIdentifier: tfInfo.two_factor_identifier || '',
-                cookies,
-                csrfToken,
-                username: cleanUser,
-                message: 'Enter the 6-digit 2FA OTP sent to your SMS / Authenticator app!'
-            });
-        }
-
-        if (loginData.user === false) {
-            return res.status(401).json({ error: 'Instagram username not found. Please check your ID.' });
-        }
-
+        await activeBrowser.close();
+        activeBrowser = null;
         return res.status(401).json({
-            error: loginData.message || 'Incorrect password or Instagram blocked login. Check your password and try again.'
+            error: 'Login did not complete. Check your username/password or approve the login notification on your phone.'
         });
 
     } catch (error) {
-        console.error('IG Web Login Error:', error);
-        res.status(500).json({ error: error.message || 'Instagram login failed.' });
+        console.error('Chrome Login Error:', error);
+        if (activeBrowser) {
+            try { await activeBrowser.close(); } catch {}
+            activeBrowser = null;
+        }
+        res.status(500).json({ error: error.message || 'Real Chrome login failed.' });
     }
 });
 
-// ENDPOINT 0.5: Verify 6-Digit Checkpoint or 2FA OTP Code
+// ENDPOINT 2: Verify 6-Digit Code OR "This Was Me" Approval inside Real Chrome
 app.post('/api/verify-checkpoint', async (req, res) => {
-    const { checkpointUrl, code, cookies, csrfToken, username, isTwoFactor, twoFactorIdentifier } = req.body;
+    const { code } = req.body;
+    if (!pendingPage || !pendingContext) {
+        return res.status(400).json({ error: 'Verification session expired. Please tap Login again.' });
+    }
+
     try {
-        const bodyParams = isTwoFactor
-            ? new URLSearchParams({
-                username,
-                verificationCode: code.trim(),
-                identifier: twoFactorIdentifier || '',
-                queryParams: '{}'
-            })
-            : new URLSearchParams({ security_code: code.trim() });
+        // First check if user already tapped "This Was Me" on their phone
+        await pendingPage.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
+        await pendingPage.waitForTimeout(2000);
 
-        const verifyRes = await fetch(checkpointUrl, {
-            method: 'POST',
-            headers: {
-                'User-Agent': WEB_USER_AGENT,
-                'X-IG-App-ID': IG_WEB_APP_ID,
-                'X-CSRFToken': csrfToken,
-                'X-Requested-With': 'XMLHttpRequest',
-                'Content-Type': 'application/x-www-form-urlencoded',
-                'Cookie': cookieHeaderFromJar(cookies || {}),
-                'Referer': checkpointUrl
-            },
-            body: bodyParams.toString()
-        });
-
-        const updatedCookies = mergeCookies(cookies || {}, verifyRes.headers.getSetCookie ? verifyRes.headers.getSetCookie() : []);
-        const data = await verifyRes.json();
-
-        if (data.authenticated || data.status === 'ok' || updatedCookies.sessionid) {
-            saveWebSession({
-                username,
-                userId: data.userId || updatedCookies.ds_user_id || '',
-                cookies: updatedCookies
+        if (await isLoggedIn(pendingContext)) {
+            await pendingContext.storageState({ path: SESSION_STATE_PATH });
+            await activeBrowser.close();
+            activeBrowser = null;
+            pendingPage = null;
+            pendingContext = null;
+            return res.json({
+                success: true,
+                username: pendingUsername,
+                message: `Verified & Logged in as @${pendingUsername}!`
             });
-            return res.json({ success: true, username });
         }
 
-        return res.status(401).json({ error: data.message || 'Invalid code. Please try again.' });
-    } catch (err) {
-        res.status(500).json({ error: err.message || 'Verification failed.' });
+        if (!code) {
+            return res.status(400).json({ error: 'Please enter the 6-digit code sent to your Email/SMS (or tap "This Was Me" on your phone first).' });
+        }
+
+        const cleanCode = String(code).trim();
+        const codeInput = pendingPage.locator('input[name="security_code"], input[name="verificationCode"], input[type="tel"], input[type="text"]').first();
+        await codeInput.waitFor({ state: 'visible', timeout: 10000 });
+        await codeInput.fill(cleanCode);
+        await pendingPage.waitForTimeout(500);
+
+        const submitBtn = pendingPage.locator('button:has-text("Submit"), button:has-text("Confirm"), button[type="submit"]').first();
+        await submitBtn.click();
+
+        for (let i = 0; i < 12; i++) {
+            await pendingPage.waitForTimeout(1000);
+            if (await isLoggedIn(pendingContext)) {
+                await pendingContext.storageState({ path: SESSION_STATE_PATH });
+                await activeBrowser.close();
+                activeBrowser = null;
+                pendingPage = null;
+                pendingContext = null;
+                return res.json({
+                    success: true,
+                    username: pendingUsername,
+                    message: `Verified & Logged in as @${pendingUsername}!`
+                });
+            }
+        }
+
+        throw new Error('Code was not accepted or expired. Please check the 6-digit code and try again.');
+    } catch (error) {
+        res.status(401).json({ error: error.message || 'Verification failed.' });
     }
 });
 
-// ENDPOINT 2: Publish Video + Cover + AI Caption to Instagram via Web Upload API
+// ENDPOINT 3: Publish Video Reel via Real Chrome Session
 app.post('/api/publish-instagram', upload.single('video'), async (req, res) => {
-    const tempFilePath = req.file ? req.file.path : req.body.tempFilePath;
-    const { caption, coverBase64 } = req.body;
+    const tempFilePath = req.file ? req.file.path : null;
+    const { caption } = req.body;
 
     try {
         if (!tempFilePath || !fs.existsSync(tempFilePath)) {
             return res.status(400).json({ error: 'Video file missing. Please tap Retry.' });
         }
-
-        const session = loadWebSession();
-        if (!session || !session.cookies || !session.cookies.sessionid) {
-            return res.status(401).json({ error: 'Session expired. Please log in again with your IG ID & Password.' });
+        if (!fs.existsSync(SESSION_STATE_PATH)) {
+            return res.status(401).json({ error: 'Not logged in. Please log in to Instagram first.' });
         }
 
-        const { cookies } = session;
-        const csrfToken = cookies.csrftoken || '';
-        const cookieStr = cookieHeaderFromJar(cookies);
-        const uploadId = Date.now().toString();
+        const { context } = await launchRealChrome(true);
+        const page = await context.newPage();
 
-        const videoBuffer = fs.readFileSync(tempFilePath);
-        const base64Data = (coverBase64 || '').replace(/^data:image\/\w+;base64,/, '');
-        const coverBuffer = Buffer.from(base64Data, 'base64');
+        await page.goto('https://www.instagram.com/', { waitUntil: 'domcontentloaded', timeout: 45000 });
+        await page.waitForTimeout(3000);
 
-        // Step 1: Upload Video Binary to rupload_igvideo
-        const videoUploadName = `${uploadId}_0_${Math.floor(Math.random() * 1e9)}`;
-        const videoParams = JSON.stringify({
-            media_type: 2,
-            upload_id: uploadId,
-            upload_media_height: 1280,
-            upload_media_width: 720,
-            upload_media_duration_ms: 15000,
-            is_clips_video: '1'
-        });
-
-        const vidRes = await fetch(`https://i.instagram.com/rupload_igvideo/${videoUploadName}`, {
-            method: 'POST',
-            headers: {
-                'User-Agent': WEB_USER_AGENT,
-                'X-IG-App-ID': IG_WEB_APP_ID,
-                'X-CSRFToken': csrfToken,
-                'Cookie': cookieStr,
-                'X-Instagram-Rupload-Params': videoParams,
-                'X-Entity-Name': videoUploadName,
-                'X-Entity-Length': videoBuffer.length.toString(),
-                'Offset': '0',
-                'Content-Type': 'application/octet-stream',
-                'Origin': 'https://www.instagram.com',
-                'Referer': 'https://www.instagram.com/'
-            },
-            body: videoBuffer
-        });
-
-        if (!vidRes.ok) {
-            const errTxt = await vidRes.text();
-            throw new Error(`Video upload failed (${vidRes.status}): ${errTxt.slice(0, 120)}`);
+        if (!(await isLoggedIn(context))) {
+            await activeBrowser.close();
+            activeBrowser = null;
+            return res.status(401).json({ error: 'Instagram session expired. Please log in again.' });
         }
 
-        // Step 2: Upload Cover Thumbnail Binary to rupload_igphoto
-        const photoUploadName = `${uploadId}_0_${Math.floor(Math.random() * 1e9)}`;
-        const photoParams = JSON.stringify({
-            media_type: 2,
-            upload_id: uploadId,
-            image_compression: JSON.stringify({ lib_name: 'moz', lib_version: '3.1.m', quality: '80' })
-        });
+        // Open Create / New Post dialog in mobile web view
+        const createBtn = page.locator('svg[aria-label="New post"], svg[aria-label="Create"], a[href="/create/select/"]').first();
+        await createBtn.waitFor({ state: 'visible', timeout: 15000 });
 
-        await fetch(`https://i.instagram.com/rupload_igphoto/${photoUploadName}`, {
-            method: 'POST',
-            headers: {
-                'User-Agent': WEB_USER_AGENT,
-                'X-IG-App-ID': IG_WEB_APP_ID,
-                'X-CSRFToken': csrfToken,
-                'Cookie': cookieStr,
-                'X-Instagram-Rupload-Params': photoParams,
-                'X-Entity-Name': photoUploadName,
-                'X-Entity-Length': coverBuffer.length.toString(),
-                'Offset': '0',
-                'Content-Type': 'application/octet-stream',
-                'Origin': 'https://www.instagram.com',
-                'Referer': 'https://www.instagram.com/'
-            },
-            body: coverBuffer
-        });
+        const [fileChooser] = await Promise.all([
+            page.waitForEvent('filechooser', { timeout: 15000 }).catch(() => null),
+            createBtn.click()
+        ]);
 
-        await new Promise((resolve) => setTimeout(resolve, 4000));
-
-        // Step 3: Publish Reel with AI Caption
-        const configBody = new URLSearchParams({
-            upload_id: uploadId,
-            caption: caption || '',
-            usertags: '',
-            custom_accessibility_caption: '',
-            retry_timeout: '12',
-            clips_uses_original_audio: '1',
-            share_to_feed: '1'
-        });
-
-        let pubRes = await fetch('https://www.instagram.com/api/v1/media/configure_to_clips/', {
-            method: 'POST',
-            headers: {
-                'User-Agent': WEB_USER_AGENT,
-                'X-IG-App-ID': IG_WEB_APP_ID,
-                'X-CSRFToken': csrfToken,
-                'X-Requested-With': 'XMLHttpRequest',
-                'Cookie': cookieStr,
-                'Content-Type': 'application/x-www-form-urlencoded',
-                'Origin': 'https://www.instagram.com',
-                'Referer': 'https://www.instagram.com/'
-            },
-            body: configBody.toString()
-        });
-
-        let pubData = await pubRes.json();
-
-        if (!pubRes.ok || pubData.status !== 'ok') {
-            await new Promise((resolve) => setTimeout(resolve, 3000));
-            pubRes = await fetch('https://www.instagram.com/api/v1/media/configure/?video=1', {
-                method: 'POST',
-                headers: {
-                    'User-Agent': WEB_USER_AGENT,
-                    'X-IG-App-ID': IG_WEB_APP_ID,
-                    'X-CSRFToken': csrfToken,
-                    'X-Requested-With': 'XMLHttpRequest',
-                    'Cookie': cookieStr,
-                    'Content-Type': 'application/x-www-form-urlencoded',
-                    'Origin': 'https://www.instagram.com',
-                    'Referer': 'https://www.instagram.com/'
-                },
-                body: configBody.toString()
-            });
-            pubData = await pubRes.json();
+        if (fileChooser) {
+            await fileChooser.setFiles(tempFilePath);
+        } else {
+            const fileInput = page.locator('input[type="file"]').first();
+            await fileInput.setInputFiles(tempFilePath, { timeout: 15000 });
         }
 
-        if (!pubRes.ok || pubData.status !== 'ok') {
-            throw new Error(pubData.message || 'Instagram rejected video publish. Ensure account is Creator/Business.');
+        await page.waitForTimeout(3500);
+
+        // Dismiss "Video posts are now shared as reels" popup if present
+        const okBtn = page.locator('button:has-text("OK")').first();
+        if (await okBtn.isVisible().catch(() => false)) {
+            await okBtn.click().catch(() => {});
+            await page.waitForTimeout(1000);
         }
+
+        // Step 1: Click Next (Crop)
+        const nextBtn1 = page.locator('button:has-text("Next"), div[role="button"]:has-text("Next")').first();
+        await nextBtn1.waitFor({ state: 'visible', timeout: 20000 });
+        await nextBtn1.click();
+        await page.waitForTimeout(2500);
+
+        // Step 2: Click Next (Filter/Edit) if second Next screen appears
+        const nextBtn2 = page.locator('button:has-text("Next"), div[role="button"]:has-text("Next")').first();
+        if (await nextBtn2.isVisible().catch(() => false)) {
+            await nextBtn2.click();
+            await page.waitForTimeout(2500);
+        }
+
+        // Step 3: Enter Caption
+        const captionBox = page.locator('textarea[aria-label*="Write a caption"], div[aria-label*="Write a caption"][role="textbox"]').first();
+        await captionBox.waitFor({ state: 'visible', timeout: 15000 });
+        await captionBox.click();
+        await captionBox.fill(caption || '');
+        await page.waitForTimeout(1000);
+
+        // Step 4: Click Share
+        const shareBtn = page.locator('button:has-text("Share"), div[role="button"]:has-text("Share")').first();
+        await shareBtn.waitFor({ state: 'visible', timeout: 15000 });
+        await shareBtn.click();
+
+        // Wait for "Your reel has been shared" or "Post shared"
+        await page.waitForSelector('text=/shared/i', { timeout: 60000 });
+        await page.waitForTimeout(2000);
+
+        // Update saved storage state
+        await context.storageState({ path: SESSION_STATE_PATH });
+        await activeBrowser.close();
+        activeBrowser = null;
 
         if (fs.existsSync(tempFilePath)) fs.unlinkSync(tempFilePath);
-        await new Promise((resolve) => setTimeout(resolve, 2000));
 
         res.json({
             success: true,
-            mediaId: pubData.media?.id || uploadId,
-            message: 'Video posted directly to your Instagram!'
+            message: 'Reel published live via Real Chrome!'
         });
 
     } catch (error) {
-        console.error('Instagram Web Publish Error:', error);
+        console.error('Chrome Publish Error:', error);
+        if (activeBrowser) {
+            try { await activeBrowser.close(); } catch {}
+            activeBrowser = null;
+        }
         if (tempFilePath && fs.existsSync(tempFilePath)) {
             try { fs.unlinkSync(tempFilePath); } catch {}
         }
         res.status(500).json({
-            error: error.message || 'Failed to post video to Instagram.'
+            error: error.message || 'Failed to publish Reel via Chrome.'
         });
     }
 });
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
-    console.log(`🚀 InstaFlow AI Backend running on http://localhost:${PORT}`);
+    console.log(`🚀 InstaFlow Real Chrome Backend running on http://localhost:${PORT}`);
 });
