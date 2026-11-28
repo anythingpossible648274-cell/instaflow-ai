@@ -3,20 +3,21 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>InstaFlow - Official Instagram Graph API Auto-Poster</title>
+    <title>InstaFlow V2 - Auto-Poster & GTA 6 Stream Clipper</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
         body { font-family: 'Inter', sans-serif; background-color: #f3f4f6; }
         .ig-gradient { background: linear-gradient(45deg, #f09433 0%, #e6683c 25%, #dc2743 50%, #cc2366 75%, #bc1888 100%); }
+        .gta-gradient { background: linear-gradient(135deg, #7c3aed 0%, #ec4899 55%, #f97316 100%); }
         ::-webkit-scrollbar { width: 4px; }
         ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
     </style>
 </head>
 <body class="flex items-center justify-center min-h-screen p-4">
 
-    <div class="w-full max-w-[400px] bg-white rounded-[40px] shadow-2xl overflow-hidden border-[8px] border-gray-900 relative h-[780px] flex flex-col">
+    <div class="w-full max-w-[400px] bg-white rounded-[40px] shadow-2xl overflow-hidden border-[8px] border-gray-900 relative h-[800px] flex flex-col">
         
         <div class="bg-white px-6 pt-3 pb-2 flex justify-between items-center text-xs font-semibold text-gray-800 border-b border-gray-100">
             <span>9:41</span>
@@ -28,7 +29,7 @@
             </div>
         </div>
 
-        <header class="px-4 py-3.5 flex items-center justify-between gap-2 border-b border-gray-100 bg-white z-10">
+        <header class="px-4 py-3 flex items-center justify-between gap-2 border-b border-gray-100 bg-white z-10">
             <div class="flex items-center gap-1.5 shrink-0">
                 <div class="w-7 h-7 rounded-lg ig-gradient flex items-center justify-center text-white shadow-sm">
                     <i class="fab fa-instagram text-sm"></i>
@@ -36,12 +37,12 @@
                 <span class="font-bold text-base tracking-tight text-gray-900">InstaFlow</span>
             </div>
             <div class="flex items-center gap-1.5 min-w-0">
-                <span class="text-[9px] font-bold uppercase px-2 py-1 rounded-full bg-blue-100 text-blue-800 border border-blue-300 shrink-0">
-                    Cloud Queue
+                <span class="text-[9px] font-bold uppercase px-2 py-1 rounded-full bg-purple-100 text-purple-800 border border-purple-300 shrink-0">
+                    V2 Studio
                 </span>
                 <div id="userBadge" class="hidden items-center gap-1.5 bg-gray-100 px-2.5 py-1 rounded-full min-w-0">
                     <div class="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse shrink-0"></div>
-                    <span id="loggedUsername" class="text-[11px] font-semibold text-gray-700 truncate max-w-[85px]">@creator</span>
+                    <span id="loggedUsername" class="text-[11px] font-semibold text-gray-700 truncate max-w-[80px]">@creator</span>
                     <button onclick="logout()" class="text-red-500 hover:text-red-700 ml-0.5 shrink-0 font-bold text-[10px]" title="Disconnect">
                         <i class="fas fa-sign-out-alt"></i>
                     </button>
@@ -49,12 +50,26 @@
             </div>
         </header>
 
-        <div id="toastBanner" class="hidden mx-5 mt-3 p-3 rounded-xl text-xs font-medium flex items-center justify-between shadow-sm transition-all">
+        <!-- MODE SWITCHER BAR (Shown after login) -->
+        <div id="modeTabsBar" class="hidden px-4 pt-2.5 pb-1 bg-white border-b border-gray-100">
+            <div class="grid grid-cols-2 gap-1.5 bg-gray-100 p-1 rounded-xl">
+                <button id="tabUploaderBtn" onclick="switchMode('uploader')" class="py-1.5 px-2 rounded-lg text-xs font-bold bg-white text-gray-900 shadow-sm transition flex items-center justify-center gap-1.5">
+                    <i class="fas fa-cloud-upload-alt text-pink-600"></i>
+                    <span>Cloud Uploader</span>
+                </button>
+                <button id="tabClipperBtn" onclick="switchMode('clipper')" class="py-1.5 px-2 rounded-lg text-xs font-semibold text-gray-500 hover:text-gray-800 transition flex items-center justify-center gap-1.5">
+                    <i class="fas fa-cut text-purple-600"></i>
+                    <span>GTA 6 Clipper</span>
+                </button>
+            </div>
+        </div>
+
+        <div id="toastBanner" class="hidden mx-4 mt-2.5 p-2.5 rounded-xl text-xs font-medium flex items-center justify-between shadow-sm transition-all">
             <span id="toastMessage">Message here</span>
             <button onclick="hideToast()" class="ml-2 opacity-70 hover:opacity-100"><i class="fas fa-times"></i></button>
         </div>
 
-        <main class="flex-1 overflow-y-auto p-5 flex flex-col">
+        <main class="flex-1 overflow-y-auto p-4 flex flex-col">
             
             <!-- SCREEN 1: OFFICIAL GRAPH API SETUP -->
             <div id="loginScreen" class="flex-1 flex flex-col justify-center items-center text-center space-y-4 my-auto">
@@ -103,14 +118,14 @@
                 </button>
             </div>
 
-            <!-- SCREEN 2: CLOUD UPLOAD & QUEUE -->
+            <!-- SCREEN 2A: V1 CLOUD UPLOAD & QUEUE -->
             <div id="appScreen" class="hidden flex-1 flex flex-col space-y-3">
                 <div>
                     <span class="text-xs font-bold uppercase tracking-wider text-gray-400">1. Select Videos (Batch)</span>
                     <input type="file" id="videoInput" accept="video/*" multiple class="hidden" onchange="handleMultipleVideos(event)">
 
                     <div id="uploadBox" onclick="document.getElementById('videoInput').click()" 
-                        class="mt-1.5 border-2 border-dashed border-gray-300 rounded-2xl p-4 text-center cursor-pointer hover:border-pink-500 hover:bg-pink-50/30 transition flex flex-col items-center justify-center min-h-[110px]">
+                        class="mt-1.5 border-2 border-dashed border-gray-300 rounded-2xl p-4 text-center cursor-pointer hover:border-pink-500 hover:bg-pink-50/30 transition flex flex-col items-center justify-center min-h-[105px]">
                         <div class="w-10 h-10 rounded-full bg-pink-100 text-pink-600 flex items-center justify-center mb-1.5">
                             <i class="fas fa-cloud-upload-alt text-base"></i>
                         </div>
@@ -128,9 +143,8 @@
 #GTA6 #GTAVI #GrandTheftAuto6 #RockstarGames #ViceCity #GTA6Gameplay #GTA6Trailer #GTA6Updates #Gaming #GamingReels #GamerLife #GamingCommunity #OpenWorldGames #ViralReels #ExplorePage</textarea>
                 </div>
 
-                <!-- Safe to Close Banner once stored on cloud -->
                 <div id="cloudSafeBanner" class="hidden bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 flex items-center gap-2.5 text-emerald-800">
-                    <i class="fas fa-cloud-check text-emerald-600 text-base shrink-0"></i>
+                    <i class="fas fa-cloud text-emerald-600 text-base shrink-0"></i>
                     <div class="text-[11px] leading-tight">
                         <p class="font-bold">Stored on Cloud Server!</p>
                         <p class="text-emerald-700">You can close Chrome or turn off data now — Reels will keep publishing automatically.</p>
@@ -162,23 +176,87 @@
                 </div>
             </div>
 
-            <!-- SCREEN 3: BATCH COMPLETED -->
-            <div id="successScreen" class="hidden flex-1 flex flex-col justify-center items-center text-center space-y-5 my-auto">
-                <div class="w-20 h-20 rounded-full bg-green-100 text-green-600 flex items-center justify-center mx-auto text-3xl shadow-sm">
-                    <i class="fas fa-check-double"></i>
-                </div>
-                <div>
-                    <h2 class="text-xl font-bold text-gray-900">All Reels Published!</h2>
-                    <p class="text-xs text-gray-500 mt-1">
-                        <span id="totalPostedCount" class="font-bold text-gray-800">0</span> Reels were published automatically to <span id="postedHandle" class="font-semibold text-gray-800">@creator</span>
-                    </p>
+            <!-- SCREEN 2B: GTA 6 YOUTUBE STREAM CLIPPER STUDIO -->
+            <div id="clipperScreen" class="hidden flex-1 flex flex-col space-y-3">
+                <div class="bg-gradient-to-r from-purple-900 via-fuchsia-900 to-pink-900 text-white p-3.5 rounded-2xl shadow-sm">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold uppercase tracking-wider text-purple-200 flex items-center gap-1.5">
+                            <i class="fas fa-gamepad"></i> GTA 6 Stream Clipper
+                        </span>
+                        <span class="text-[10px] bg-white/15 px-2 py-0.5 rounded-full font-semibold">9:16 Vertical AI</span>
+                    </div>
+                    <p class="text-[11px] text-purple-100 mt-1">Paste any YouTube Live (running or ended) / gameplay link. Cuts viral moments & saves to cloud!</p>
                 </div>
 
-                <div id="batchSummaryList" class="w-full max-h-[260px] overflow-y-auto space-y-2 text-left"></div>
+                <div class="space-y-2.5 bg-gray-50 p-3 rounded-2xl border border-gray-200">
+                    <div>
+                        <label class="text-[10px] font-bold text-gray-600 uppercase">YouTube Live / Video URL</label>
+                        <div class="relative mt-1">
+                            <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-red-500 text-xs"><i class="fab fa-youtube"></i></span>
+                            <input type="url" id="ytStreamUrlInput" placeholder="https://youtube.com/watch?v=... or /live/..."
+                                class="w-full pl-8 pr-3 py-2 bg-white border border-gray-300 rounded-xl text-xs focus:outline-none focus:border-purple-500">
+                        </div>
+                    </div>
 
-                <button onclick="resetAppForNewPost()" class="w-full py-3 px-4 bg-gray-900 text-white font-semibold rounded-xl hover:bg-gray-800 transition text-sm">
-                    Select New Batch of Videos
-                </button>
+                    <div class="grid grid-cols-3 gap-2">
+                        <div>
+                            <label class="text-[10px] font-bold text-gray-600 uppercase">Clip Length</label>
+                            <select id="clipDurationSelect" class="w-full mt-1 px-2 py-1.5 bg-white border border-gray-300 rounded-xl text-xs font-semibold text-gray-800">
+                                <option value="30" selected>30 Sec</option>
+                                <option value="45">45 Sec</option>
+                                <option value="60">60 Sec</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="text-[10px] font-bold text-gray-600 uppercase">Clips Count</label>
+                            <select id="clipCountSelect" class="w-full mt-1 px-2 py-1.5 bg-white border border-gray-300 rounded-xl text-xs font-semibold text-gray-800">
+                                <option value="1">1 Clip</option>
+                                <option value="2">2 Clips</option>
+                                <option value="3" selected>3 Clips</option>
+                                <option value="5">5 Clips</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="text-[10px] font-bold text-gray-600 uppercase">9:16 Style</label>
+                            <select id="clipLayoutSelect" class="w-full mt-1 px-2 py-1.5 bg-white border border-gray-300 rounded-xl text-xs font-semibold text-gray-800">
+                                <option value="blur" selected>Blur Fill</option>
+                                <option value="crop">Full Crop</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <label class="flex items-center justify-between bg-white p-2.5 rounded-xl border border-gray-200 cursor-pointer">
+                        <div class="flex items-center gap-2">
+                            <i class="fab fa-instagram text-pink-600 text-sm"></i>
+                            <div>
+                                <p class="text-xs font-bold text-gray-800">Auto-Upload to Instagram</p>
+                                <p class="text-[10px] text-gray-400">Push clips directly to Cloud Queue as soon as cut</p>
+                            </div>
+                        </div>
+                        <input type="checkbox" id="autoPostClipsToggle" checked class="w-4 h-4 accent-pink-600">
+                    </label>
+                </div>
+
+                <!-- Active Clipper Status & Generated Clips List -->
+                <div id="clipperResultsBox" class="hidden flex-1 flex flex-col space-y-2 overflow-hidden">
+                    <div id="clipperStatusPill" class="bg-purple-50 border border-purple-200 rounded-xl p-2.5 flex items-center gap-2 text-xs text-purple-900">
+                        <i id="clipperStatusIcon" class="fas fa-spinner fa-spin text-purple-600"></i>
+                        <div class="min-w-0 flex-1">
+                            <p id="clipperProgressTitle" class="font-bold truncate">Extracting viral moments...</p>
+                            <p id="clipperVideoName" class="text-[10px] text-purple-700 truncate"></p>
+                        </div>
+                    </div>
+
+                    <div id="generatedClipsList" class="flex-1 overflow-y-auto space-y-2 pr-1"></div>
+                </div>
+
+                <div class="mt-auto pt-1">
+                    <button id="startClipperBtn" onclick="startYoutubeClipping()"
+                        class="w-full py-3.5 px-4 gta-gradient text-white font-semibold rounded-xl shadow-md hover:opacity-95 transition flex items-center justify-center gap-2">
+                        <i class="fas fa-magic"></i>
+                        <span id="startClipperBtnText">Extract 9:16 Clips in Cloud</span>
+                    </button>
+                </div>
             </div>
 
         </main>
@@ -188,10 +266,13 @@
         let currentUsername = "";
         let savedIgUserId = "";
         let savedAccessToken = "";
-        let localQueue = [];     // Files still on phone waiting to transfer to cloud
-        let cloudJobsList = [];  // Jobs already safely stored on Render server
+        let localQueue = [];
+        let cloudJobsList = [];
         let isTransferringToCloud = false;
         let pollTimer = null;
+
+        let currentClipTaskId = null;
+        let clipPollTimer = null;
 
         window.addEventListener('DOMContentLoaded', () => {
             const urlInput = document.getElementById('backendUrlInput');
@@ -211,12 +292,34 @@
                 document.getElementById('loggedUsername').innerText = currentUsername;
                 document.getElementById('userBadge').classList.remove('hidden');
                 document.getElementById('userBadge').classList.add('flex');
+                document.getElementById('modeTabsBar').classList.remove('hidden');
                 document.getElementById('loginScreen').classList.add('hidden');
                 document.getElementById('appScreen').classList.remove('hidden');
 
                 startCloudSyncLoop();
             }
         });
+
+        function switchMode(mode) {
+            hideToast();
+            const tabUploaderBtn = document.getElementById('tabUploaderBtn');
+            const tabClipperBtn = document.getElementById('tabClipperBtn');
+            const appScreen = document.getElementById('appScreen');
+            const clipperScreen = document.getElementById('clipperScreen');
+
+            if (mode === 'clipper') {
+                tabClipperBtn.className = "py-1.5 px-2 rounded-lg text-xs font-bold bg-white text-gray-900 shadow-sm transition flex items-center justify-center gap-1.5";
+                tabUploaderBtn.className = "py-1.5 px-2 rounded-lg text-xs font-semibold text-gray-500 hover:text-gray-800 transition flex items-center justify-center gap-1.5";
+                appScreen.classList.add('hidden');
+                clipperScreen.classList.remove('hidden');
+            } else {
+                tabUploaderBtn.className = "py-1.5 px-2 rounded-lg text-xs font-bold bg-white text-gray-900 shadow-sm transition flex items-center justify-center gap-1.5";
+                tabClipperBtn.className = "py-1.5 px-2 rounded-lg text-xs font-semibold text-gray-500 hover:text-gray-800 transition flex items-center justify-center gap-1.5";
+                clipperScreen.classList.add('hidden');
+                appScreen.classList.remove('hidden');
+                fetchCloudJobs();
+            }
+        }
 
         function showToast(msg, isError = false) {
             const banner = document.getElementById('toastBanner');
@@ -269,6 +372,7 @@
                 document.getElementById('loggedUsername').innerText = currentUsername;
                 document.getElementById('userBadge').classList.remove('hidden');
                 document.getElementById('userBadge').classList.add('flex');
+                document.getElementById('modeTabsBar').classList.remove('hidden');
                 document.getElementById('loginScreen').classList.add('hidden');
                 document.getElementById('appScreen').classList.remove('hidden');
 
@@ -287,6 +391,7 @@
                 return;
             }
             if (pollTimer) clearInterval(pollTimer);
+            if (clipPollTimer) clearInterval(clipPollTimer);
             hideToast();
             localQueue = [];
             cloudJobsList = [];
@@ -295,10 +400,15 @@
             localStorage.removeItem('instaflow_api_token');
             document.getElementById('userBadge').classList.add('hidden');
             document.getElementById('userBadge').classList.remove('flex');
+            document.getElementById('modeTabsBar').classList.add('hidden');
             document.getElementById('appScreen').classList.add('hidden');
-            document.getElementById('successScreen').classList.add('hidden');
+            document.getElementById('clipperScreen').classList.add('hidden');
             document.getElementById('loginScreen').classList.remove('hidden');
         }
+
+        // =====================================================================
+        // V1 CLOUD UPLOADER LOGIC
+        // =====================================================================
 
         function startCloudSyncLoop() {
             if (pollTimer) clearInterval(pollTimer);
@@ -382,7 +492,6 @@
             const totalItems = cloudJobsList.length + localQueue.length;
             const activeCloudJobs = cloudJobsList.filter(j => j.status === 'queued' || j.status === 'posting').length;
 
-            // Show "Safe to close browser / turn off data" banner whenever videos are safely in cloud and none left on phone!
             if (localQueue.length === 0 && activeCloudJobs > 0 && !isTransferringToCloud) {
                 cloudSafeBanner.classList.remove('hidden');
             } else {
@@ -405,7 +514,6 @@
             let html = '';
             let counter = 0;
 
-            // 1. Render Cloud Jobs (Already stored on server)
             cloudJobsList.forEach(job => {
                 counter++;
                 let badgeHtml = '';
@@ -454,7 +562,6 @@
                 `;
             });
 
-            // 2. Render Local Phone Files waiting to transfer to Cloud
             localQueue.forEach(item => {
                 counter++;
                 let badgeHtml = '';
@@ -522,7 +629,6 @@
             }
         }
 
-        // Fast 4x Parallel Transfer from Phone to Render Cloud Storage (takes ~2-3s per video!)
         async function sendLocalVideosToCloud() {
             if (isTransferringToCloud || localQueue.length === 0) return;
             hideToast();
@@ -560,7 +666,6 @@
                     const data = await res.json();
                     if (!res.ok) throw new Error(data.error || 'Transfer failed');
 
-                    // Remove from localQueue immediately since it's now safely stored in Cloud!
                     localQueue = localQueue.filter(v => v.id !== item.id);
                     if (data.job) cloudJobsList.push(data.job);
                     renderCombinedQueue();
@@ -571,7 +676,6 @@
                 }
             };
 
-            // Transfer 4 videos at once so all files store on Cloud in seconds!
             const snapshot = [...localQueue];
             const TRANSFER_CONCURRENCY = 4;
             for (let i = 0; i < snapshot.length; i += TRANSFER_CONCURRENCY) {
@@ -589,10 +693,168 @@
             }
         }
 
-        async function resetAppForNewPost() {
-            await clearAllQueue();
-            document.getElementById('successScreen').classList.add('hidden');
-            document.getElementById('appScreen').classList.remove('hidden');
+        // =====================================================================
+        // V2 GTA 6 YOUTUBE STREAM CLIPPER LOGIC
+        // =====================================================================
+
+        async function startYoutubeClipping() {
+            hideToast();
+            const youtubeUrl = document.getElementById('ytStreamUrlInput').value.trim();
+            const clipDuration = Number(document.getElementById('clipDurationSelect').value);
+            const clipCount = Number(document.getElementById('clipCountSelect').value);
+            const layoutStyle = document.getElementById('clipLayoutSelect').value;
+            const autoPostToIg = document.getElementById('autoPostClipsToggle').checked;
+            const fixedCaption = document.getElementById('fixedCaptionInput').value.trim();
+            const backendUrl = document.getElementById('backendUrlInput').value.trim();
+
+            if (!youtubeUrl) {
+                showToast("Please paste a YouTube Live or Video URL first!", true);
+                return;
+            }
+
+            const btn = document.getElementById('startClipperBtn');
+            btn.disabled = true;
+            btn.innerHTML = `<i class="fas fa-spinner fa-spin"></i> <span>Starting Cloud Clipper...</span>`;
+
+            try {
+                const res = await fetch(`${backendUrl}/api/clip-youtube`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        youtubeUrl,
+                        clipDuration,
+                        clipCount,
+                        layoutStyle,
+                        autoPostToIg,
+                        igUserId: savedIgUserId,
+                        accessToken: savedAccessToken,
+                        caption: fixedCaption,
+                        serverBaseUrl: backendUrl
+                    })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Failed to start clipper');
+
+                currentClipTaskId = data.taskId;
+                document.getElementById('clipperResultsBox').classList.remove('hidden');
+                document.getElementById('generatedClipsList').innerHTML = '';
+
+                if (clipPollTimer) clearInterval(clipPollTimer);
+                pollClipTask();
+                clipPollTimer = setInterval(pollClipTask, 2500);
+            } catch (err) {
+                showToast(err.message, true);
+                btn.disabled = false;
+                btn.innerHTML = `<i class="fas fa-magic"></i> <span>Extract 9:16 Clips in Cloud</span>`;
+            }
+        }
+
+        async function pollClipTask() {
+            if (!currentClipTaskId) return;
+            const backendUrl = document.getElementById('backendUrlInput').value.trim();
+            const btn = document.getElementById('startClipperBtn');
+
+            try {
+                const res = await fetch(`${backendUrl}/api/clip-task/${encodeURIComponent(currentClipTaskId)}`);
+                if (!res.ok) return;
+                const task = await res.json();
+
+                const iconEl = document.getElementById('clipperStatusIcon');
+                const titleEl = document.getElementById('clipperProgressTitle');
+                const nameEl = document.getElementById('clipperVideoName');
+
+                titleEl.innerText = task.progressText || 'Processing...';
+                nameEl.innerText = task.videoTitle || '';
+
+                if (task.status === 'processing') {
+                    iconEl.className = 'fas fa-spinner fa-spin text-purple-600';
+                } else if (task.status === 'done') {
+                    iconEl.className = 'fas fa-check-circle text-emerald-600';
+                    btn.disabled = false;
+                    btn.innerHTML = `<i class="fas fa-magic"></i> <span>Extract More Clips</span>`;
+                } else if (task.status === 'error') {
+                    iconEl.className = 'fas fa-exclamation-triangle text-red-600';
+                    titleEl.innerText = task.errorMsg || 'Failed to extract clips';
+                    btn.disabled = false;
+                    btn.innerHTML = `<i class="fas fa-magic"></i> <span>Retry Clipping</span>`;
+                    clearInterval(clipPollTimer);
+                }
+
+                renderGeneratedClips(task);
+            } catch {}
+        }
+
+        function renderGeneratedClips(task) {
+            const listEl = document.getElementById('generatedClipsList');
+            if (!task.clips || task.clips.length === 0) return;
+
+            listEl.innerHTML = task.clips.map((clip, index) => {
+                const sizeMB = (clip.fileSize / (1024 * 1024)).toFixed(1);
+                let actionHtml = '';
+
+                if (!clip.inIgQueue) {
+                    actionHtml = `
+                        <button onclick="pushSingleClipToIg('${task.taskId}', '${clip.clipId}')"
+                            class="text-[11px] font-bold px-2.5 py-1 rounded-lg ig-gradient text-white shadow-sm hover:opacity-90 transition flex items-center gap-1">
+                            <i class="fab fa-instagram"></i> Post to IG
+                        </button>
+                    `;
+                } else if (clip.igStatus === 'done') {
+                    actionHtml = `<span class="text-[10px] font-bold px-2 py-1 rounded-lg bg-emerald-100 text-emerald-700"><i class="fas fa-check"></i> Live on IG</span>`;
+                } else if (clip.igStatus === 'error') {
+                    actionHtml = `<span class="text-[10px] font-bold px-2 py-1 rounded-lg bg-red-100 text-red-700" title="${clip.igError || ''}"><i class="fas fa-exclamation-circle"></i> IG Error</span>`;
+                } else {
+                    actionHtml = `<span class="text-[10px] font-bold px-2 py-1 rounded-lg bg-pink-100 text-pink-700 flex items-center gap-1"><i class="fas fa-spinner fa-spin"></i> Posting...</span>`;
+                }
+
+                return `
+                    <div class="p-2.5 rounded-xl border border-gray-200 bg-white shadow-sm space-y-2">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <div class="w-7 h-7 rounded-lg gta-gradient text-white flex items-center justify-center text-xs font-bold shrink-0">
+                                    #${index + 1}
+                                </div>
+                                <div class="min-w-0">
+                                    <p class="text-xs font-bold text-gray-800 truncate">${clip.title}</p>
+                                    <p class="text-[10px] text-gray-400">${clip.duration}s • 9:16 • ${sizeMB} MB</p>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="flex items-center justify-between gap-2 pt-1 border-t border-gray-100">
+                            <a href="${clip.publicUrl}" target="_blank" download="${clip.fileName}"
+                                class="text-[11px] font-semibold text-gray-600 hover:text-purple-700 flex items-center gap-1">
+                                <i class="fas fa-play-circle"></i> Preview / Save
+                            </a>
+                            ${actionHtml}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        async function pushSingleClipToIg(taskId, clipId) {
+            const backendUrl = document.getElementById('backendUrlInput').value.trim();
+            const fixedCaption = document.getElementById('fixedCaptionInput').value.trim();
+
+            try {
+                const res = await fetch(`${backendUrl}/api/clip-to-ig`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        taskId,
+                        clipId,
+                        igUserId: savedIgUserId,
+                        accessToken: savedAccessToken,
+                        caption: fixedCaption
+                    })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Failed to queue clip');
+                showToast("Clip added to Cloud Queue — publishing to Instagram!");
+                pollClipTask();
+            } catch (err) {
+                showToast(err.message, true);
+            }
         }
     </script>
 </body>
