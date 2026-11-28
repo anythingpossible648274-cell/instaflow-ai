@@ -406,6 +406,7 @@ async function processClipTask(task) {
 
         const rawJson = await runYtDlp(task.youtubeUrl, [
             ...baseYtArgs,
+            '--ignore-no-formats-error',
             '--dump-single-json',
             '--skip-download'
         ]);
@@ -431,7 +432,7 @@ async function processClipTask(task) {
                     const streamUrlRaw = await runYtDlp(task.youtubeUrl, [
                         ...baseYtArgs,
                         '--get-url',
-                        '-f', 'b[height<=720]/bv*[height<=720]/b'
+                        '-f', 'best[height<=720]/best'
                     ]);
                     const directUrl = String(streamUrlRaw).trim().split('\n')[0];
                     await runFfmpeg([
@@ -447,13 +448,21 @@ async function processClipTask(task) {
                     ]);
                 } else {
                     const sectionRange = `*${seg.start}-${seg.end}`;
-                    await runYtDlp(task.youtubeUrl, [
-                        ...baseYtArgs,
-                        '-o', `${rawTempBase}.%(ext)s`,
-                        '-f', 'bv*[height<=720]+ba/b[height<=720]/bv*+ba/b',
-                        '--merge-output-format', 'mp4',
-                        '--download-sections', sectionRange
-                    ]);
+                    try {
+                        await runYtDlp(task.youtubeUrl, [
+                            ...baseYtArgs,
+                            '-o', `${rawTempBase}.%(ext)s`,
+                            '-f', 'bestvideo[height<=720]+bestaudio/best[height<=720]/best',
+                            '--merge-output-format', 'mp4',
+                            '--download-sections', sectionRange
+                        ]);
+                    } catch {
+                        await runYtDlp(task.youtubeUrl, [
+                            ...baseYtArgs,
+                            '-o', `${rawTempBase}.%(ext)s`,
+                            '--download-sections', sectionRange
+                        ]);
+                    }
                 }
 
                 // Locate downloaded segment file regardless of extension
