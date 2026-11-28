@@ -153,35 +153,63 @@ app.post('/api/ig-login', async (req, res) => {
                 ? loginData.checkpoint_url
                 : `https://www.instagram.com${loginData.checkpoint_url}`;
 
+            // Step 1: GET the checkpoint page first so Instagram initializes the challenge & sends notification/options
             try {
-                await fetch(cpUrl, {
-                    method: 'POST',
+                const cpGet = await fetch(cpUrl, {
+                    method: 'GET',
                     headers: {
                         'User-Agent': WEB_USER_AGENT,
-                        'X-IG-App-ID': IG_WEB_APP_ID,
-                        'X-CSRFToken': csrfToken,
-                        'X-Requested-With': 'XMLHttpRequest',
-                        'Content-Type': 'application/x-www-form-urlencoded',
                         'Cookie': cookieHeaderFromJar(cookies),
-                        'Referer': cpUrl
-                    },
-                    body: new URLSearchParams({ choice: '1' }).toString()
+                        'Referer': 'https://www.instagram.com/accounts/login/'
+                    }
                 });
+                cookies = mergeCookies(cookies, cpGet.headers.getSetCookie ? cpGet.headers.getSetCookie() : []);
+                csrfToken = cookies.csrftoken || csrfToken;
             } catch (e) {}
+
+            // Step 2: Trigger Email ('1') and SMS ('0') verification code
+            for (const choice of ['1', '0']) {
+                try {
+                    const chRes = await fetch(cpUrl, {
+                        method: 'POST',
+                        headers: {
+                            'User-Agent': WEB_USER_AGENT,
+                            'X-IG-App-ID': IG_WEB_APP_ID,
+                            'X-CSRFToken': csrfToken,
+                            'X-Requested-With': 'XMLHttpRequest',
+                            'Content-Type': 'application/x-www-form-urlencoded',
+                            'Cookie': cookieHeaderFromJar(cookies),
+                            'Referer': cpUrl
+                        },
+                        body: new URLSearchParams({ choice }).toString()
+                    });
+                    const chJson = await chRes.json();
+                    if (chJson.status === 'ok') break;
+                } catch (e) {}
+            }
 
             return res.json({
                 checkpointRequired: true,
                 checkpointUrl: cpUrl,
+                isTwoFactor: false,
                 cookies,
                 csrfToken,
                 username: cleanUser,
-                message: 'Instagram sent a 6-digit code to your Email/SMS! Enter it below.'
+                message: 'Check your Email/SMS (or Instagram App "This Was Me") and enter the 6-digit code below!'
             });
         }
 
         if (loginData.two_factor_required) {
-            return res.status(401).json({
-                error: 'Two-Factor Authentication (2FA) is ON. Please turn off 2FA temporarily in Instagram settings and try again.'
+            const tfInfo = loginData.two_factor_info || {};
+            return res.json({
+                checkpointRequired: true,
+                checkpointUrl: 'https://www.instagram.com/api/v1/web/accounts/login/ajax/two_factor/',
+                isTwoFactor: true,
+                twoFactorIdentifier: tfInfo.two_factor_identifier || '',
+                cookies,
+                csrfToken,
+                username: cleanUser,
+                message: 'Enter the 6-digit 2FA OTP sent to your SMS / Authenticator app!'
             });
         }
 
@@ -199,10 +227,19 @@ app.post('/api/ig-login', async (req, res) => {
     }
 });
 
-// ENDPOINT 0.5: Verify 6-Digit Checkpoint Code
+// ENDPOINT 0.5: Verify 6-Digit Checkpoint or 2FA OTP Code
 app.post('/api/verify-checkpoint', async (req, res) => {
-    const { checkpointUrl, code, cookies, csrfToken, username } = req.body;
+    const { checkpointUrl, code, cookies, csrfToken, username, isTwoFactor, twoFactorIdentifier } = req.body;
     try {
+        const bodyParams = isTwoFactor
+            ? new URLSearchParams({
+                username,
+                verificationCode: code.trim(),
+                identifier: twoFactorIdentifier || '',
+                queryParams: '{}'
+            })
+            : new URLSearchParams({ security_code: code.trim() });
+
         const verifyRes = await fetch(checkpointUrl, {
             method: 'POST',
             headers: {
@@ -214,75 +251,24 @@ app.post('/api/verify-checkpoint', async (req, res) => {
                 'Cookie': cookieHeaderFromJar(cookies || {}),
                 'Referer': checkpointUrl
             },
-            body: new URLSearchParams({ security_code: code.trim() }).toString()
+            body: bodyParams.toString()
         });
 
         const updatedCookies = mergeCookies(cookies || {}, verifyRes.headers.getSetCookie ? verifyRes.headers.getSetCookie() : []);
         const data = await verifyRes.json();
 
-        if (data.status === 'ok' || updatedCookies.sessionid) {
+        if (data.authenticated || data.status === 'ok' || updatedCookies.sessionid) {
             saveWebSession({
                 username,
-                userId: updatedCookies.ds_user_id || '',
+                userId: data.userId || updatedCookies.ds_user_id || '',
                 cookies: updatedCookies
             });
             return res.json({ success: true, username });
         }
 
-        return res.status(401).json({ error: data.message || 'Invalid security code. Please try again.' });
+        return res.status(401).json({ error: data.message || 'Invalid code. Please try again.' });
     } catch (err) {
-        res.status(500).json({ error: err.message || 'Checkpoint verification failed.' });
-    }
-});
-
-// ENDPOINT 1: Fast AI Caption Generator (Analyzes 3 video frames in ~2 seconds with 3x auto-retry)
-app.post('/api/analyze-frames', async (req, res) => {
-    try {
-        const { frames, fileName, vibe, geminiKey } = req.body;
-        const apiKey = geminiKey || process.env.GEMINI_API_KEY;
-        if (!apiKey) {
-            return res.status(400).json({ error: 'Missing Gemini API key. Please enter it on the login screen.' });
-        }
-
-        const ai = new GoogleGenAI({ apiKey });
-        const prompt = `Look at these sequential frames from an Instagram Reel video (filename: "${fileName || 'reel.mp4'}"). 
-        Write an engaging Instagram Reel caption tailored specifically to what happens in these scenes. 
-        Tone/Vibe requested: ${vibe || 'viral'}. 
-        Include a strong hook in the first line, a call-to-action, and 5-7 relevant trending hashtags at the bottom. Return ONLY the caption text.`;
-
-        const parts = (frames || []).map((b64) => ({
-            inlineData: {
-                data: b64,
-                mimeType: 'image/jpeg'
-            }
-        }));
-        parts.push(prompt);
-
-        let response = null;
-        let lastErr = null;
-        for (let attempt = 1; attempt <= 3; attempt++) {
-            try {
-                response = await ai.models.generateContent({
-                    model: 'gemini-3.8-flash',
-                    contents: parts
-                });
-                break;
-            } catch (err) {
-                lastErr = err;
-                if (attempt < 3) await new Promise((r) => setTimeout(r, 2000 * attempt));
-            }
-        }
-
-        if (!response) throw lastErr || new Error('AI busy, please tap Retry.');
-
-        res.json({
-            success: true,
-            caption: response.text.trim()
-        });
-
-    } catch (error) {
-        console.error('AI Analysis Error:', error);
-        res.status(500).json({ error: error.message || 'Failed to generate caption' });
+        res.status(500).json({ error: err.message || 'Verification failed.' });
     }
 });
 
