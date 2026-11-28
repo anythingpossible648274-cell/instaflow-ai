@@ -104,16 +104,29 @@ app.post('/api/ig-login', async (req, res) => {
             await page.waitForTimeout(1000);
         }
 
-        const userInput = page.locator('input[name="username"]').first();
-        const passInput = page.locator('input[name="password"]').first();
+        // On mobile web, Instagram often shows a splash "Log in" button first before revealing inputs
+        const splashLoginBtn = page.locator('button:has-text("Log in"), a:has-text("Log in"), div[role="button"]:has-text("Log in")').first();
+        const userInput = page.locator('input[name="username"], input[name="email"], input[aria-label*="username" i], input[aria-label*="Phone number" i]').first();
 
-        await userInput.waitFor({ state: 'visible', timeout: 15000 });
+        if (!(await userInput.isVisible().catch(() => false)) && (await splashLoginBtn.isVisible().catch(() => false))) {
+            await splashLoginBtn.click().catch(() => {});
+            await page.waitForTimeout(2000);
+        }
+
+        const passInput = page.locator('input[name="password"], input[name="pass"], input[type="password"]').first();
+
+        await userInput.waitFor({ state: 'visible', timeout: 20000 });
         await userInput.fill(cleanUser);
         await page.waitForTimeout(500);
         await passInput.fill(password);
         await page.waitForTimeout(500);
 
-        await page.locator('button[type="submit"]').first().click();
+        const submitBtn = page.locator('button[type="submit"], button:has-text("Log in"), div[role="button"]:has-text("Log in")').first();
+        if (await submitBtn.isVisible().catch(() => false)) {
+            await submitBtn.click();
+        } else {
+            await passInput.press('Enter');
+        }
 
         // Wait up to 14 seconds for redirect, checkpoint, 2FA, or error message
         for (let i = 0; i < 14; i++) {
