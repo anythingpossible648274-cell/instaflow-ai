@@ -55,7 +55,6 @@ app.post('/api/ig-login', async (req, res) => {
             await saveSession(serialized);
         });
 
-        await ig.simulate.preLoginFlow();
         const loggedInUser = await ig.account.login(cleanUser, password);
 
         res.json({
