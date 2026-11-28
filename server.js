@@ -1,63 +1,48 @@
-// ENDPOINT 1: Fast AI Caption Generator (Analyzes 3 video frames in ~2 seconds with auto-retry)
-app.post('/api/analyze-frames', async (req, res) => {
-    try {
-        const { frames, fileName, vibe, geminiKey } = req.body;
-        const apiKey = geminiKey || process.env.GEMINI_API_KEY;
-        if (!apiKey) {
-            return res.status(400).json({ error: 'Missing Gemini API key. Please enter it on the login screen.' });
-        }
+// server.js - Complete Backend for InstaFlow AI (Modern Web API + Fast Gemini Vision)
+require('dotenv').config();
+const express = require('express');
+const cors = require('cors');
+const multer = require('multer');
+const fs = require('fs');
+const path = require('path');
+const { GoogleGenAI } = require('@google/genai');
 
-        const ai = new GoogleGenAI({ apiKey });
-        const prompt = `Look at these sequential frames from an Instagram Reel video (filename: "${fileName || 'reel.mp4'}"). 
-        Write an engaging Instagram Reel caption tailored specifically to what happens in these scenes. 
-        Tone/Vibe requested: ${vibe || 'viral'}. 
-        Include a strong hook in the first line, a call-to-action, and 5-7 relevant trending hashtags at the bottom. Return ONLY the caption text.`;
+const app = express();
+app.use(cors());
+app.use(express.json({ limit: '50mb' }));
 
-        const parts = (frames || []).map((b64) => ({
-            inlineData: {
-                data: b64,
-                mimeType: 'image/jpeg'
-            }
-        }));
-        parts.push(prompt);
-
-        let response = null;
-        let lastErr = null;
-        for (let attempt = 1; attempt <= 3; attempt++) {
-            try {
-                response = await ai.models.generateContent({
-                    model: 'gemini-3.8-flash',
-                    contents: parts
-                });
-                break;
-            } catch (err) {
-                lastErr = err;
-                if (attempt < 3) await new Promise((r) => setTimeout(r, 2000 * attempt));
-            }
-        }
-
-        if (!response) throw lastErr || new Error('AI busy, please tap Retry.');
-
-        res.json({
-            success: true,
-            caption: response.text.trim()
-        });
-
-    } catch (error) {
-        console.error('AI Analysis Error:', error);
-        res.status(500).json({ error: error.message || 'Failed to generate caption' });
-    }
+// Serve the HTML frontend directly when visiting the root URL
+app.get('/', (req, res) => {
+    res.sendFile(path.join(__dirname, 'insta_auto_poster.html'));
 });
 
-// ENDPOINT 2: Publish Video + Cover + AI Caption to Instagram via Web Upload API
-app.post('/api/publish-instagram', upload.single('video'), async (req, res) => {
-    const tempFilePath = req.file ? req.file.path : req.body.tempFilePath;
-    const { caption, coverBase64 } = req.body;
+// Ensure uploads directory exists
+const uploadDir = path.join(__dirname, 'uploads');
+if (!fs.existsSync(uploadDir)) {
+    fs.mkdirSync(uploadDir);
+}
 
-    try {
-        if (!tempFilePath || !fs.existsSync(tempFilePath)) {
-            return res.status(400).json({ error: 'Video file missing. Please tap Retry.' });
-        }
+const upload = multer({
+    dest: uploadDir,
+    limits: { fileSize: 100 * 1024 * 1024 }
+});
+
+const SESSION_FILE = path.join(__dirname, 'ig_web_session.json');
+const IG_WEB_APP_ID = '936619743392459';
+const WEB_USER_AGENT = 'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36';
+
+function mergeCookies(existingJar, setCookieHeaders) {
+    const jar = { ...existingJar };
+    if (!Array.isArray(setCookieHeaders)) return jar;
+    for (const raw of setCookieHeaders) {
+        const firstPart = raw.split(';')[0];
+        const eqIdx = firstPart.indexOf('=');
+        if (eqIdx > 0) {
+            const key = firstPart.slice(0, eqIdx).trim();
+            const val = firstPart.slice(eqIdx + 1).trim();
+            if (val && val !== '""') {
+                jar[key] = val;
+            }
         }
     }
     return jar;
@@ -80,7 +65,7 @@ function loadWebSession() {
     }
 }
 
-// ENDPOINT 0: One-Time Instagram Login via Modern Web API (Never triggers "app out of date")
+// ENDPOINT 0: One-Time Instagram Login via Modern Web API
 app.post('/api/ig-login', async (req, res) => {
     const { username, password } = req.body;
     if (!username || !password) {
@@ -91,7 +76,6 @@ app.post('/api/ig-login', async (req, res) => {
         const cleanUser = username.replace('@', '').trim();
         let cookies = {};
 
-        // Step 1: Fetch initial CSRF token & web cookies from Instagram
         const initRes = await fetch('https://www.instagram.com/api/v1/web/data/shared_data/', {
             method: 'GET',
             headers: {
@@ -118,7 +102,6 @@ app.post('/api/ig-login', async (req, res) => {
             cookies.csrftoken = csrfToken;
         }
 
-        // Step 2: Login using Instagram Web AJAX endpoint
         const timestamp = Math.floor(Date.now() / 1000);
         const encPassword = `#PWD_INSTAGRAM_BROWSER:0:${timestamp}:${password}`;
 
@@ -170,7 +153,6 @@ app.post('/api/ig-login', async (req, res) => {
                 ? loginData.checkpoint_url
                 : `https://www.instagram.com${loginData.checkpoint_url}`;
 
-            // Trigger Instagram to send the 6-digit code via Email/SMS
             try {
                 await fetch(cpUrl, {
                     method: 'POST',
@@ -253,77 +235,65 @@ app.post('/api/verify-checkpoint', async (req, res) => {
     }
 });
 
-// ENDPOINT 1: Upload Video & Generate Real AI Caption via Gemini
-app.post('/api/analyze-video', upload.single('video'), async (req, res) => {
+// ENDPOINT 1: Fast AI Caption Generator (Analyzes 3 video frames in ~2 seconds with 3x auto-retry)
+app.post('/api/analyze-frames', async (req, res) => {
     try {
-        if (!req.file) {
-            return res.status(400).json({ error: 'No video file uploaded.' });
-        }
-
-        const apiKey = req.body.geminiKey || process.env.GEMINI_API_KEY;
+        const { frames, fileName, vibe, geminiKey } = req.body;
+        const apiKey = geminiKey || process.env.GEMINI_API_KEY;
         if (!apiKey) {
             return res.status(400).json({ error: 'Missing Gemini API key. Please enter it on the login screen.' });
         }
 
         const ai = new GoogleGenAI({ apiKey });
-        const vibe = req.body.vibe || 'viral';
-        const filePath = req.file.path;
-        const mimeType = (req.file.mimetype && req.file.mimetype.startsWith('video/')) ? req.file.mimetype : 'video/mp4';
-
-        const uploadResult = await ai.files.upload({
-            file: filePath,
-            mimeType: mimeType,
-            config: { mimeType: mimeType }
-        });
-
-        let fileState = await ai.files.get({ name: uploadResult.name });
-        while (fileState.state === 'PROCESSING') {
-            await new Promise((resolve) => setTimeout(resolve, 2000));
-            fileState = await ai.files.get({ name: uploadResult.name });
-        }
-
-        if (fileState.state === 'FAILED') {
-            throw new Error('Gemini failed to process the video.');
-        }
-
-        const prompt = `Watch and listen to this video carefully. Write an engaging Instagram Reel caption tailored specifically to what happens in this video. 
-        Tone/Vibe requested: ${vibe}. 
+        const prompt = `Look at these sequential frames from an Instagram Reel video (filename: "${fileName || 'reel.mp4'}"). 
+        Write an engaging Instagram Reel caption tailored specifically to what happens in these scenes. 
+        Tone/Vibe requested: ${vibe || 'viral'}. 
         Include a strong hook in the first line, a call-to-action, and 5-7 relevant trending hashtags at the bottom. Return ONLY the caption text.`;
 
-        const response = await ai.models.generateContent({
-            model: 'gemini-3.8-flash',
-            contents: [
-                {
-                    fileData: {
-                        fileUri: uploadResult.uri,
-                        mimeType: uploadResult.mimeType || mimeType
-                    }
-                },
-                prompt
-            ]
-        });
+        const parts = (frames || []).map((b64) => ({
+            inlineData: {
+                data: b64,
+                mimeType: 'image/jpeg'
+            }
+        }));
+        parts.push(prompt);
 
-        await ai.files.delete({ name: uploadResult.name });
+        let response = null;
+        let lastErr = null;
+        for (let attempt = 1; attempt <= 3; attempt++) {
+            try {
+                response = await ai.models.generateContent({
+                    model: 'gemini-3.8-flash',
+                    contents: parts
+                });
+                break;
+            } catch (err) {
+                lastErr = err;
+                if (attempt < 3) await new Promise((r) => setTimeout(r, 2000 * attempt));
+            }
+        }
+
+        if (!response) throw lastErr || new Error('AI busy, please tap Retry.');
 
         res.json({
             success: true,
-            caption: response.text.trim(),
-            tempFilePath: filePath
+            caption: response.text.trim()
         });
 
     } catch (error) {
         console.error('AI Analysis Error:', error);
-        res.status(500).json({ error: error.message || 'Failed to analyze video' });
+        res.status(500).json({ error: error.message || 'Failed to generate caption' });
     }
 });
 
 // ENDPOINT 2: Publish Video + Cover + AI Caption to Instagram via Web Upload API
-app.post('/api/publish-instagram', async (req, res) => {
-    const { tempFilePath, caption, coverBase64 } = req.body;
+app.post('/api/publish-instagram', upload.single('video'), async (req, res) => {
+    const tempFilePath = req.file ? req.file.path : req.body.tempFilePath;
+    const { caption, coverBase64 } = req.body;
 
     try {
         if (!tempFilePath || !fs.existsSync(tempFilePath)) {
-            return res.status(400).json({ error: 'Video file expired or missing. Please re-upload.' });
+            return res.status(400).json({ error: 'Video file missing. Please tap Retry.' });
         }
 
         const session = loadWebSession();
@@ -400,7 +370,6 @@ app.post('/api/publish-instagram', async (req, res) => {
             body: coverBuffer
         });
 
-        // Wait briefly for Instagram servers to process the uploaded video stream
         await new Promise((resolve) => setTimeout(resolve, 4000));
 
         // Step 3: Publish Reel with AI Caption
@@ -431,7 +400,6 @@ app.post('/api/publish-instagram', async (req, res) => {
 
         let pubData = await pubRes.json();
 
-        // Fallback to standard feed video configure if clips endpoint asks for transcode retry
         if (!pubRes.ok || pubData.status !== 'ok') {
             await new Promise((resolve) => setTimeout(resolve, 3000));
             pubRes = await fetch('https://www.instagram.com/api/v1/media/configure/?video=1', {
@@ -455,7 +423,7 @@ app.post('/api/publish-instagram', async (req, res) => {
             throw new Error(pubData.message || 'Instagram rejected video publish. Ensure account is Creator/Business.');
         }
 
-        fs.unlinkSync(tempFilePath);
+        if (fs.existsSync(tempFilePath)) fs.unlinkSync(tempFilePath);
         await new Promise((resolve) => setTimeout(resolve, 2000));
 
         res.json({
@@ -466,6 +434,9 @@ app.post('/api/publish-instagram', async (req, res) => {
 
     } catch (error) {
         console.error('Instagram Web Publish Error:', error);
+        if (tempFilePath && fs.existsSync(tempFilePath)) {
+            try { fs.unlinkSync(tempFilePath); } catch {}
+        }
         res.status(500).json({
             error: error.message || 'Failed to post video to Instagram.'
         });
