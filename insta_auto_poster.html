@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>InstaFlow - Real Chrome Instagram Auto-Poster</title>
+    <title>InstaFlow - Official Instagram Graph API Auto-Poster</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
     <style>
@@ -36,13 +36,13 @@
                 <span class="font-bold text-base tracking-tight text-gray-900">InstaFlow</span>
             </div>
             <div class="flex items-center gap-1.5 min-w-0">
-                <button onclick="toggleMode()" id="modeToggleBtn" class="text-[9px] font-bold uppercase px-2 py-1 rounded-full bg-green-100 text-green-800 border border-green-300 transition shrink-0">
-                    Real Chrome
-                </button>
+                <span class="text-[9px] font-bold uppercase px-2 py-1 rounded-full bg-blue-100 text-blue-800 border border-blue-300 shrink-0">
+                    Official API
+                </span>
                 <div id="userBadge" class="hidden items-center gap-1.5 bg-gray-100 px-2.5 py-1 rounded-full min-w-0">
                     <div class="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse shrink-0"></div>
                     <span id="loggedUsername" class="text-[11px] font-semibold text-gray-700 truncate max-w-[85px]">@creator</span>
-                    <button onclick="logout()" class="text-red-500 hover:text-red-700 ml-0.5 shrink-0 font-bold text-[10px]" title="Logout">
+                    <button onclick="logout()" class="text-red-500 hover:text-red-700 ml-0.5 shrink-0 font-bold text-[10px]" title="Disconnect">
                         <i class="fas fa-sign-out-alt"></i>
                     </button>
                 </div>
@@ -56,63 +56,50 @@
 
         <main class="flex-1 overflow-y-auto p-5 flex flex-col">
             
-            <!-- SCREEN 1: REAL CHROME INSTAGRAM LOGIN -->
+            <!-- SCREEN 1: OFFICIAL GRAPH API SETUP -->
             <div id="loginScreen" class="flex-1 flex flex-col justify-center items-center text-center space-y-4 my-auto">
                 <div class="w-16 h-16 rounded-3xl ig-gradient flex items-center justify-center text-white shadow-lg">
-                    <i class="fab fa-chrome text-2xl"></i>
+                    <i class="fab fa-meta text-2xl"></i>
                 </div>
                 <div>
-                    <h1 class="text-xl font-bold text-gray-900">Instagram Login</h1>
-                    <p class="text-xs text-gray-500 mt-1 px-4">Logs in via Real Chrome browser so your notifications & OTP work just like normal.</p>
+                    <h1 class="text-xl font-bold text-gray-900">Official Graph API</h1>
+                    <p class="text-xs text-gray-500 mt-1 px-3">100% official Meta connection. No password, no OTP, and no login blocks ever.</p>
                 </div>
 
                 <div class="w-full bg-gray-50 p-4 rounded-2xl border border-gray-200 text-left space-y-3">
                     <div>
-                        <label class="text-[11px] font-semibold text-gray-600 uppercase">Instagram Username / ID</label>
+                        <label class="text-[11px] font-semibold text-gray-600 uppercase">Instagram Business Account ID</label>
                         <div class="relative mt-1">
-                            <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-400 text-sm">@</span>
-                            <input type="text" id="usernameInput" placeholder="IGMomentify" 
+                            <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-400 text-xs"><i class="fas fa-id-badge"></i></span>
+                            <input type="text" id="igUserIdInput" placeholder="e.g. 17841461695274129" 
                                 class="w-full pl-8 pr-3 py-2 bg-white border border-gray-300 rounded-xl text-sm focus:outline-none focus:border-pink-500">
                         </div>
                     </div>
 
                     <div>
-                        <label class="text-[11px] font-semibold text-gray-600 uppercase">Instagram Password</label>
+                        <label class="text-[11px] font-semibold text-gray-600 uppercase">Meta Graph Access Token</label>
                         <div class="relative mt-1">
-                            <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-400 text-xs"><i class="fas fa-lock"></i></span>
-                            <input type="password" id="passwordInput" placeholder="••••••••" 
+                            <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-400 text-xs"><i class="fas fa-key"></i></span>
+                            <input type="password" id="accessTokenInput" placeholder="EAABsbCS1iHgBO..." 
                                 class="w-full pl-8 pr-3 py-2 bg-white border border-gray-300 rounded-xl text-sm focus:outline-none focus:border-pink-500">
                         </div>
                     </div>
 
-                    <div id="liveCredentialsBox" class="space-y-2 pt-2 border-t border-gray-200">
-                        <div>
-                            <label class="text-[11px] font-semibold text-gray-600 uppercase">App Server URL</label>
-                            <input type="text" id="backendUrlInput" value="" 
-                                class="w-full mt-1 px-3 py-2 bg-white border border-gray-300 rounded-xl text-xs focus:outline-none focus:border-pink-500">
-                        </div>
+                    <div class="space-y-1 pt-2 border-t border-gray-200">
+                        <label class="text-[11px] font-semibold text-gray-600 uppercase">App Server URL</label>
+                        <input type="text" id="backendUrlInput" value="" 
+                            class="w-full px-3 py-2 bg-white border border-gray-300 rounded-xl text-xs focus:outline-none focus:border-pink-500">
                     </div>
 
-                    <!-- CHECKPOINT / 2FA CODE BOX -->
-                    <div id="checkpointBox" class="hidden space-y-2 pt-2 border-t border-amber-200 bg-amber-50 p-3 rounded-xl">
-                        <label class="text-[11px] font-bold text-amber-800 uppercase">Verification (OTP or "This Was Me")</label>
-                        <p class="text-[11px] text-amber-700">If you tapped <b>"This Was Me"</b> on your phone, just tap Verify below. Or enter your 6-digit Email/SMS code:</p>
-                        <input type="text" id="checkpointCodeInput" maxlength="6" placeholder="123456 (optional if approved)" 
-                            class="w-full px-3 py-2 bg-white border border-amber-300 rounded-xl text-sm font-bold tracking-widest text-center focus:outline-none focus:border-pink-500">
-                        <button id="verifyCodeBtn" onclick="verifyCheckpointCode()" class="w-full py-2.5 px-3 bg-amber-600 text-white text-xs font-bold rounded-xl hover:bg-amber-700 transition">
-                            Verify & Complete Login
-                        </button>
-                    </div>
-
-                    <div class="flex items-center gap-2 text-[11px] text-emerald-700 bg-emerald-50 p-2 rounded-lg border border-emerald-200">
-                        <i class="fas fa-shield-alt"></i>
-                        <span id="modeHintText">Real Chrome Mode: Uses a real headless Chrome session on your server.</span>
+                    <div class="flex items-center gap-2 text-[11px] text-blue-700 bg-blue-50 p-2 rounded-lg border border-blue-200">
+                        <i class="fas fa-check-circle"></i>
+                        <span>Saved permanently on your phone once connected!</span>
                     </div>
                 </div>
 
-                <button id="loginBtn" onclick="loginWithInstagram()" class="w-full py-3.5 px-4 ig-gradient text-white font-semibold rounded-xl shadow-md hover:opacity-95 transition flex items-center justify-center gap-2">
-                    <i class="fab fa-instagram text-xl"></i>
-                    <span>Login & Save Session</span>
+                <button id="loginBtn" onclick="connectOfficialApi()" class="w-full py-3.5 px-4 ig-gradient text-white font-semibold rounded-xl shadow-md hover:opacity-95 transition flex items-center justify-center gap-2">
+                    <i class="fas fa-plug text-lg"></i>
+                    <span>Connect & Save Account</span>
                 </button>
             </div>
 
@@ -167,9 +154,9 @@
                     <i class="fas fa-check-double"></i>
                 </div>
                 <div>
-                    <h2 class="text-xl font-bold text-gray-900">All Videos Posted!</h2>
+                    <h2 class="text-xl font-bold text-gray-900">All Reels Published!</h2>
                     <p class="text-xs text-gray-500 mt-1">
-                        <span id="totalPostedCount" class="font-bold text-gray-800">0</span> videos were published one-by-one to <span id="postedHandle" class="font-semibold text-gray-800">@creator</span>
+                        <span id="totalPostedCount" class="font-bold text-gray-800">0</span> Reels were published one-by-one to <span id="postedHandle" class="font-semibold text-gray-800">@creator</span>
                     </p>
                 </div>
 
@@ -185,8 +172,9 @@
 
     <script>
         let currentUsername = "";
+        let savedIgUserId = "";
+        let savedAccessToken = "";
         let videoQueue = [];
-        let isLiveMode = true;
         let isProcessingBatch = false;
 
         window.addEventListener('DOMContentLoaded', () => {
@@ -194,15 +182,16 @@
             if (urlInput && !urlInput.value) {
                 urlInput.value = window.location.origin.startsWith('http') ? window.location.origin : 'http://localhost:3000';
             }
-            const savedUser = localStorage.getItem('instaflow_chrome_user');
-            const savedMode = localStorage.getItem('instaflow_live_mode');
-            
-            if (savedMode === 'false') {
-                isLiveMode = true;
-                toggleMode();
-            }
-            if (savedUser) {
-                currentUsername = savedUser;
+
+            const storedUser = localStorage.getItem('instaflow_api_user');
+            const storedId = localStorage.getItem('instaflow_api_id');
+            const storedToken = localStorage.getItem('instaflow_api_token');
+
+            if (storedUser && storedId && storedToken) {
+                currentUsername = storedUser;
+                savedIgUserId = storedId;
+                savedAccessToken = storedToken;
+
                 document.getElementById('loggedUsername').innerText = currentUsername;
                 document.getElementById('userBadge').classList.remove('hidden');
                 document.getElementById('userBadge').classList.add('flex');
@@ -225,122 +214,50 @@
 
         function hideToast() { document.getElementById('toastBanner').classList.add('hidden'); }
 
-        function toggleMode() {
-            isLiveMode = !isLiveMode;
-            localStorage.setItem('instaflow_live_mode', isLiveMode);
-            const btn = document.getElementById('modeToggleBtn');
-            const liveBox = document.getElementById('liveCredentialsBox');
-            const hint = document.getElementById('modeHintText');
-
-            if (isLiveMode) {
-                btn.innerText = "Real Chrome";
-                btn.className = "text-[9px] font-bold uppercase px-2 py-1 rounded-full bg-green-100 text-green-800 border border-green-300 transition shrink-0";
-                liveBox.classList.remove('hidden');
-                hint.innerText = "Real Chrome Mode: Uses a real headless Chrome session on your server.";
-            } else {
-                btn.innerText = "Demo Mode";
-                btn.className = "text-[9px] font-bold uppercase px-2 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200 transition shrink-0";
-                liveBox.classList.add('hidden');
-                hint.innerText = "Demo Mode: Simulates batch uploading without posting.";
-            }
-        }
-
-        async function loginWithInstagram() {
+        async function connectOfficialApi() {
             hideToast();
-            const rawInput = document.getElementById('usernameInput').value.trim();
-            const password = document.getElementById('passwordInput').value.trim();
+            const igUserId = document.getElementById('igUserIdInput').value.trim();
+            const accessToken = document.getElementById('accessTokenInput').value.trim();
+            const backendUrl = document.getElementById('backendUrlInput').value.trim();
 
-            if (!rawInput) {
-                showToast("Please enter your Instagram username!", true);
+            if (!igUserId || !accessToken) {
+                showToast("Please enter both Instagram Account ID and Access Token!", true);
                 return;
             }
-            const formattedUser = rawInput.startsWith('@') ? rawInput : '@' + rawInput;
 
-            if (isLiveMode) {
-                if (!password) {
-                    showToast("Please enter your Instagram password!", true);
-                    return;
-                }
-
-                const loginBtn = document.getElementById('loginBtn');
-                loginBtn.disabled = true;
-                loginBtn.innerHTML = `<i class="fas fa-spinner fa-spin"></i> <span>Opening Chrome & Logging in...</span>`;
-
-                try {
-                    const backendUrl = document.getElementById('backendUrlInput').value.trim();
-                    const res = await fetch(`${backendUrl}/api/ig-login`, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ username: formattedUser, password })
-                    });
-                    const data = await res.json();
-                    if (!res.ok) {
-                        if (data.checkpoint) {
-                            document.getElementById('checkpointBox').classList.remove('hidden');
-                            showToast(data.error, false);
-                            loginBtn.disabled = false;
-                            loginBtn.innerHTML = `<i class="fab fa-instagram text-xl"></i> <span>Login & Save Session</span>`;
-                            return;
-                        }
-                        throw new Error(data.error || 'Login failed');
-                    }
-                    showToast(data.message);
-                } catch (err) {
-                    loginBtn.disabled = false;
-                    loginBtn.innerHTML = `<i class="fab fa-instagram text-xl"></i> <span>Login & Save Session</span>`;
-                    showToast(`Login Failed: ${err.message}`, true);
-                    return;
-                }
-
-                loginBtn.disabled = false;
-                loginBtn.innerHTML = `<i class="fab fa-instagram text-xl"></i> <span>Login & Save Session</span>`;
-            }
-
-            currentUsername = formattedUser;
-            localStorage.setItem('instaflow_chrome_user', currentUsername);
-            
-            document.getElementById('loggedUsername').innerText = currentUsername;
-            document.getElementById('userBadge').classList.remove('hidden');
-            document.getElementById('userBadge').classList.add('flex');
-            document.getElementById('loginScreen').classList.add('hidden');
-            document.getElementById('appScreen').classList.remove('hidden');
-        }
-
-        async function verifyCheckpointCode() {
-            hideToast();
-            const code = document.getElementById('checkpointCodeInput').value.trim();
-            const rawInput = document.getElementById('usernameInput').value.trim();
-            const formattedUser = rawInput.startsWith('@') ? rawInput : '@' + rawInput;
-
-            const btn = document.getElementById('verifyCodeBtn');
-            btn.disabled = true;
-            btn.innerText = "Verifying...";
+            const loginBtn = document.getElementById('loginBtn');
+            loginBtn.disabled = true;
+            loginBtn.innerHTML = `<i class="fas fa-spinner fa-spin"></i> <span>Verifying with Meta...</span>`;
 
             try {
-                const backendUrl = document.getElementById('backendUrlInput').value.trim();
-                const res = await fetch(`${backendUrl}/api/verify-checkpoint`, {
+                const res = await fetch(`${backendUrl}/api/ig-verify-token`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ code })
+                    body: JSON.stringify({ igUserId, accessToken })
                 });
                 const data = await res.json();
-                if (!res.ok) throw new Error(data.error || 'Verification failed');
+                if (!res.ok) throw new Error(data.error || 'Connection failed');
+
+                const handle = data.username.startsWith('@') ? data.username : '@' + data.username;
+                currentUsername = handle;
+                savedIgUserId = igUserId;
+                savedAccessToken = accessToken;
+
+                localStorage.setItem('instaflow_api_user', currentUsername);
+                localStorage.setItem('instaflow_api_id', savedIgUserId);
+                localStorage.setItem('instaflow_api_token', savedAccessToken);
 
                 showToast(data.message);
-                document.getElementById('checkpointBox').classList.add('hidden');
-                currentUsername = formattedUser;
-                localStorage.setItem('instaflow_chrome_user', currentUsername);
-
                 document.getElementById('loggedUsername').innerText = currentUsername;
                 document.getElementById('userBadge').classList.remove('hidden');
                 document.getElementById('userBadge').classList.add('flex');
                 document.getElementById('loginScreen').classList.add('hidden');
                 document.getElementById('appScreen').classList.remove('hidden');
             } catch (err) {
-                showToast(err.message, true);
+                showToast(`Connection Failed: ${err.message}`, true);
             } finally {
-                btn.disabled = false;
-                btn.innerText = "Verify & Complete Login";
+                loginBtn.disabled = false;
+                loginBtn.innerHTML = `<i class="fas fa-plug text-lg"></i> <span>Connect & Save Account</span>`;
             }
         }
 
@@ -351,7 +268,9 @@
             }
             hideToast();
             resetQueue();
-            localStorage.removeItem('instaflow_chrome_user');
+            localStorage.removeItem('instaflow_api_user');
+            localStorage.removeItem('instaflow_api_id');
+            localStorage.removeItem('instaflow_api_token');
             document.getElementById('userBadge').classList.add('hidden');
             document.getElementById('userBadge').classList.remove('flex');
             document.getElementById('appScreen').classList.add('hidden');
@@ -431,10 +350,10 @@
                     badgeHtml = `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-gray-200 text-gray-700">Waiting #${index + 1}</span>`;
                 } else if (item.status === 'posting') {
                     borderClass = 'border-pink-300 bg-pink-50/60';
-                    badgeHtml = `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-pink-100 text-pink-700 flex items-center gap-1"><i class="fas fa-spinner fa-spin"></i> Posting in Chrome...</span>`;
+                    badgeHtml = `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-pink-100 text-pink-700 flex items-center gap-1"><i class="fas fa-spinner fa-spin"></i> Publishing Reel...</span>`;
                 } else if (item.status === 'done') {
                     borderClass = 'border-emerald-300 bg-emerald-50/50';
-                    badgeHtml = `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700"><i class="fas fa-check"></i> Posted</span>`;
+                    badgeHtml = `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700"><i class="fas fa-check"></i> Live Reel</span>`;
                 } else if (item.status === 'error') {
                     borderClass = 'border-red-300 bg-red-50/60';
                     badgeHtml = `
@@ -477,11 +396,11 @@
             if (isProcessingBatch) {
                 postBtn.disabled = true;
                 postBtn.className = "w-full py-3.5 px-4 bg-gray-900 text-white font-semibold rounded-xl transition flex items-center justify-center gap-2 cursor-wait";
-                postBtnText.innerText = "Posting in Chrome... Keep Open";
+                postBtnText.innerText = "Publishing Reels... Keep Open";
             } else {
                 postBtn.disabled = false;
                 postBtn.className = "w-full py-3.5 px-4 ig-gradient text-white font-semibold rounded-xl shadow-md hover:opacity-95 transition flex items-center justify-center gap-2 cursor-pointer";
-                postBtnText.innerText = `Upload & Auto-Post (${videoQueue.length} Video${videoQueue.length > 1 ? 's' : ''})`;
+                postBtnText.innerText = `Upload & Auto-Post (${videoQueue.length} Reel${videoQueue.length > 1 ? 's' : ''})`;
             }
         }
 
@@ -503,20 +422,19 @@
                     item.status = 'posting';
                     renderQueue();
 
-                    if (isLiveMode) {
-                        const pubForm = new FormData();
-                        pubForm.append('video', item.file);
-                        pubForm.append('caption', fixedCaption);
+                    const pubForm = new FormData();
+                    pubForm.append('video', item.file);
+                    pubForm.append('caption', fixedCaption);
+                    pubForm.append('igUserId', savedIgUserId);
+                    pubForm.append('accessToken', savedAccessToken);
+                    pubForm.append('serverBaseUrl', backendUrl);
 
-                        const pubRes = await fetch(`${backendUrl}/api/publish-instagram`, {
-                            method: 'POST',
-                            body: pubForm
-                        });
-                        const pubData = await pubRes.json();
-                        if (!pubRes.ok) throw new Error(pubData.error || 'Instagram publish failed');
-                    } else {
-                        await new Promise(r => setTimeout(r, 1200));
-                    }
+                    const pubRes = await fetch(`${backendUrl}/api/publish-instagram`, {
+                        method: 'POST',
+                        body: pubForm
+                    });
+                    const pubData = await pubRes.json();
+                    if (!pubRes.ok) throw new Error(pubData.error || 'Instagram publish failed');
 
                     item.status = 'done';
                     renderQueue();
@@ -539,7 +457,7 @@
             if (successCount > 0) {
                 showBatchSuccessScreen(successCount);
             } else {
-                showToast("Uploads failed. Check your connection or Instagram session.", true);
+                showToast("Uploads failed. Check your connection or token permissions.", true);
             }
         }
 
@@ -556,7 +474,7 @@
                     <div class="bg-gray-50 border border-gray-200 rounded-xl p-3 space-y-1">
                         <div class="flex items-center justify-between">
                             <span class="text-xs font-bold text-gray-800">#${idx + 1} ${item.file.name}</span>
-                            <span class="text-[10px] text-emerald-600 font-semibold">Live on IG</span>
+                            <span class="text-[10px] text-emerald-600 font-semibold">Live Reel</span>
                         </div>
                         <p class="text-[11px] text-gray-600 line-clamp-2">${item.caption}</p>
                     </div>
