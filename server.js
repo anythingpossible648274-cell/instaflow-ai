@@ -30,41 +30,80 @@ const storage = multer.diskStorage({
 
 const upload = multer({ storage, limits: { fileSize: 150 * 1024 * 1024 } });
 
-// Helper: Publish a single Reel with built-in 3x auto-retry so temporary Meta glitches never fail
-async function publishReelWithRetry({ cleanId, cleanToken, publicVideoUrl, caption }) {
+// Helper: Ultra-Fast Direct Binary Upload + Poll (10-15s per Reel)
+async function publishReelTurbo({ cleanId, cleanToken, tempFilePath, publicVideoUrl, caption }) {
     let lastError = null;
+    const fileBuffer = fs.readFileSync(tempFilePath);
+    const fileSize = fileBuffer.length;
 
     for (let tryNum = 1; tryNum <= 3; tryNum++) {
         try {
-            // Step 1: Create Instagram Reel Media Container
-            const createParams = new URLSearchParams({
+            // Step 1: Initialize Resumable Direct Upload Session on Meta (Zero URL fetch delay!)
+            const initParams = new URLSearchParams({
                 media_type: 'REELS',
-                video_url: publicVideoUrl,
+                upload_type: 'resumable',
                 caption: caption || '',
                 share_to_feed: 'true',
                 access_token: cleanToken
             });
 
-            const createResp = await fetch(
+            const initResp = await fetch(
                 `https://graph.facebook.com/v21.0/${encodeURIComponent(cleanId)}/media`,
                 {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                    body: createParams.toString()
+                    body: initParams.toString()
                 }
             );
-            const createData = await createResp.json();
+            const initData = await initResp.json();
 
-            if (!createResp.ok || !createData.id) {
-                throw new Error(createData.error?.message || 'Failed to create Instagram Reel container.');
+            let creationId = initData.id;
+            const uploadUri = initData.uri;
+
+            if (initResp.ok && creationId && uploadUri) {
+                // Direct binary push straight to Meta's high-speed ingestion server
+                const binResp = await fetch(uploadUri, {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `OAuth ${cleanToken}`,
+                        'offset': '0',
+                        'file_size': String(fileSize),
+                        'Content-Type': 'application/octet-stream'
+                    },
+                    body: fileBuffer
+                });
+                const binData = await binResp.json();
+                if (!binResp.ok || (binData.success === false)) {
+                    throw new Error(binData.message || 'Direct binary upload to Meta failed.');
+                }
+            } else {
+                // Fallback to standard video_url if resumable isn't enabled on token
+                const createParams = new URLSearchParams({
+                    media_type: 'REELS',
+                    video_url: publicVideoUrl,
+                    caption: caption || '',
+                    share_to_feed: 'true',
+                    access_token: cleanToken
+                });
+                const createResp = await fetch(
+                    `https://graph.facebook.com/v21.0/${encodeURIComponent(cleanId)}/media`,
+                    {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                        body: createParams.toString()
+                    }
+                );
+                const createData = await createResp.json();
+                if (!createResp.ok || !createData.id) {
+                    throw new Error(createData.error?.message || 'Failed to create Reel container.');
+                }
+                creationId = createData.id;
             }
 
-            const creationId = createData.id;
-
-            // Step 2: Poll until Instagram finishes processing the video (up to 120 seconds)
+            // Step 2: Fast-Poll every 1.5s until Meta finishes encoding
             let isReady = false;
-            for (let attempt = 0; attempt < 40; attempt++) {
-                await new Promise((r) => setTimeout(r, 3000));
+            for (let attempt = 0; attempt < 60; attempt++) {
+                await new Promise((r) => setTimeout(r, 1500));
 
                 const statusResp = await fetch(
                     `https://graph.facebook.com/v21.0/${creationId}?fields=status_code,status&access_token=${encodeURIComponent(cleanToken)}`
@@ -84,7 +123,7 @@ async function publishReelWithRetry({ cleanId, cleanToken, publicVideoUrl, capti
                 throw new Error('Instagram video processing timed out.');
             }
 
-            // Step 3: Publish the Reel Live
+            // Step 3: Publish Reel Live immediately
             const publishParams = new URLSearchParams({
                 creation_id: creationId,
                 access_token: cleanToken
@@ -107,9 +146,9 @@ async function publishReelWithRetry({ cleanId, cleanToken, publicVideoUrl, capti
             return pubData.id;
         } catch (err) {
             lastError = err;
-            console.warn(`Attempt ${tryNum}/3 failed:`, err.message);
+            console.warn(`Turbo attempt ${tryNum}/3 failed:`, err.message);
             if (tryNum < 3) {
-                await new Promise((r) => setTimeout(r, 5000));
+                await new Promise((r) => setTimeout(r, 2000));
             }
         }
     }
@@ -165,9 +204,10 @@ app.post('/api/publish-instagram', upload.single('video'), async (req, res) => {
         const baseUrl = (serverBaseUrl || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
         const publicVideoUrl = `${baseUrl}/uploads/${path.basename(tempFilePath)}`;
 
-        const mediaId = await publishReelWithRetry({
+        const mediaId = await publishReelTurbo({
             cleanId,
             cleanToken,
+            tempFilePath,
             publicVideoUrl,
             caption
         });
