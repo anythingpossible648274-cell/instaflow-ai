@@ -436,10 +436,10 @@
             const fixedCaption = document.getElementById('fixedCaptionInput').value.trim();
             const backendUrl = document.getElementById('backendUrlInput').value.trim();
 
-            for (let i = 0; i < videoQueue.length; i++) {
-                const item = videoQueue[i];
-                if (item.status === 'done') continue;
+            // Turbo Pipeline: Fire uploads with a fast 2-second stagger so Meta processes them in parallel!
+            const pendingItems = videoQueue.filter(item => item.status !== 'done');
 
+            const uploadWorker = async (item) => {
                 try {
                     item.caption = fixedCaption;
                     item.status = 'posting';
@@ -461,20 +461,22 @@
 
                     item.status = 'done';
                     renderQueue();
-
-                    // Safe 12-second cooldown between consecutive Reels so Meta Graph API never rate-limits
-                    if (i < videoQueue.length - 1) {
-                        for (let sec = 12; sec > 0; sec--) {
-                            document.getElementById('postBtnText').innerText = `Next Reel in ${sec}s...`;
-                            await new Promise(r => setTimeout(r, 1000));
-                        }
-                    }
-
                 } catch (err) {
                     item.status = 'error';
                     item.errorMsg = err.message;
                     renderQueue();
                 }
+            };
+
+            // Process in fast parallel waves of 2 Reels at a time with 2s stagger
+            const CONCURRENCY = 2;
+            for (let i = 0; i < pendingItems.length; i += CONCURRENCY) {
+                const chunk = pendingItems.slice(i, i + CONCURRENCY);
+                await Promise.all(
+                    chunk.map((item, idx) =>
+                        new Promise(r => setTimeout(r, idx * 2000)).then(() => uploadWorker(item))
+                    )
+                );
             }
 
             isProcessingBatch = false;
