@@ -1,4 +1,4 @@
-// server.js - V2.1: Zero-Disk-Leak Cloud Queue + GTA 6 Stream Clipper (Anti-Bot Bypass + Auto Latest yt-dlp)
+// server.js - V2.2: Zero-Disk-Leak Cloud Queue + GTA 6 Stream Clipper (Universal Format & Cookie Fix)
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
@@ -13,12 +13,10 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 
-// Serve the frontend HTML file directly
 app.get('/', (req, res) => {
     res.sendFile(path.join(__dirname, 'insta_auto_poster.html'));
 });
 
-// Ensure directories exist and wipe leftover files on startup
 const uploadDir = path.join(__dirname, 'uploads');
 const clipsDir = path.join(__dirname, 'clips');
 const binDir = path.join(__dirname, 'bin');
@@ -36,7 +34,7 @@ for (const dir of [uploadDir, clipsDir, binDir]) {
 app.use('/uploads', express.static(uploadDir));
 app.use('/clips', express.static(clipsDir));
 
-// Auto-fetch latest standalone yt-dlp binary on Linux (Render) so YouTube signatures never go stale
+// Auto-fetch latest standalone yt-dlp binary once on Linux (Render)
 const customYtDlpPath = path.join(binDir, process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp');
 let activeYtDlpBinary = null;
 
@@ -44,14 +42,14 @@ async function ensureLatestYtDlp() {
     if (process.platform !== 'linux') return;
     try {
         if (!fs.existsSync(customYtDlpPath)) {
-            console.log('⬇️ Downloading latest yt-dlp binary for YouTube anti-bot support...');
+            console.log('⬇️ Downloading latest yt-dlp binary once...');
             const resp = await fetch('https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux');
             if (resp.ok) {
                 const buf = Buffer.from(await resp.arrayBuffer());
                 fs.writeFileSync(customYtDlpPath, buf);
                 fs.chmodSync(customYtDlpPath, 0o755);
                 activeYtDlpBinary = customYtDlpPath;
-                console.log('✅ Latest yt-dlp ready!');
+                console.log('✅ Latest yt-dlp saved!');
             }
         } else {
             activeYtDlpBinary = customYtDlpPath;
@@ -62,39 +60,30 @@ async function ensureLatestYtDlp() {
 }
 ensureLatestYtDlp();
 
-function runYtDlpJson(url, extraArgs = []) {
+function runYtDlp(url, extraArgs = []) {
     return new Promise((resolve, reject) => {
-        if (activeYtDlpBinary && fs.existsSync(activeYtDlpPathSafe())) {
-            execFile(activeYtDlpBinary, [...extraArgs, url], { maxBuffer: 1024 * 1024 * 25 }, (err, stdout, stderr) => {
-                if (err) return reject(new Error(cleanYtError(stderr || err.message)));
-                resolve(stdout);
-            });
-        } else {
-            // Fallback to yt-dlp-exec
-            const bin = bundledYtDlp.constants ? bundledYtDlp.constants.YOUTUBE_DL_PATH : null;
-            if (bin && fs.existsSync(bin)) {
-                execFile(bin, [...extraArgs, url], { maxBuffer: 1024 * 1024 * 25 }, (err, stdout, stderr) => {
-                    if (err) return reject(new Error(cleanYtError(stderr || err.message)));
-                    resolve(stdout);
-                });
-            } else {
-                reject(new Error('yt-dlp binary not found on server.'));
-            }
-        }
-    });
-}
+        const binToUse = (activeYtDlpBinary && fs.existsSync(activeYtDlpBinary))
+            ? activeYtDlpBinary
+            : (bundledYtDlp.constants ? bundledYtDlp.constants.YOUTUBE_DL_PATH : null);
 
-function activeYtDlpPathSafe() {
-    return activeYtDlpBinary || '';
+        if (!binToUse || !fs.existsSync(binToUse)) {
+            return reject(new Error('yt-dlp binary not found on server.'));
+        }
+
+        execFile(binToUse, [...extraArgs, url], { maxBuffer: 1024 * 1024 * 30 }, (err, stdout, stderr) => {
+            if (err) return reject(new Error(cleanYtError(stderr || err.message)));
+            resolve(stdout);
+        });
+    });
 }
 
 function cleanYtError(raw) {
     const msg = String(raw || '');
     if (msg.includes('Sign in to confirm') || msg.includes('not a bot')) {
-        return 'YouTube blocked cloud IP ("Sign in to confirm you’re not a bot"). Paste your YouTube Cookies in the Optional Cookies box below and retry!';
+        return 'YouTube blocked cloud IP ("Sign in to confirm you’re not a bot"). Paste fresh YouTube Cookies in the Optional Cookies box and retry!';
     }
     const errLine = msg.split('\n').find(l => l.includes('ERROR:'));
-    return errLine ? errLine.replace(/^.*ERROR:\s*/, '').trim() : msg.slice(0, 220);
+    return errLine ? errLine.replace(/^.*ERROR:\s*/, '').trim() : msg.slice(0, 240);
 }
 
 const storage = multer.diskStorage({
@@ -107,7 +96,6 @@ const storage = multer.diskStorage({
 
 const upload = multer({ storage, limits: { fileSize: 150 * 1024 * 1024 } });
 
-// In-Memory Cloud Job Queue & Clipper Tasks
 const cloudJobs = new Map();
 const clipTasks = new Map();
 let activeWorkers = 0;
@@ -124,7 +112,6 @@ function safeDeleteFile(filePath) {
     }
 }
 
-// Auto-Cleanup Sweeper (20 mins)
 setInterval(() => {
     const now = Date.now();
     const MAX_AGE_MS = 20 * 60 * 1000;
@@ -144,7 +131,6 @@ setInterval(() => {
     }
 }, 5 * 60 * 1000);
 
-// Ultra-Fast Direct Binary Upload + Poll to Meta Graph API
 async function publishReelTurbo({ cleanId, cleanToken, tempFilePath, publicVideoUrl, caption }) {
     let lastError = null;
     const fileBuffer = fs.readFileSync(tempFilePath);
@@ -321,7 +307,7 @@ function enqueueFileToIg({ igUserId, accessToken, filePath, publicVideoUrl, capt
 }
 
 // =========================================================================
-// GTA 6 / YOUTUBE STREAM CLIPPER ENGINE (Anti-Bot Bypass + 9:16 Converter)
+// GTA 6 / YOUTUBE STREAM CLIPPER ENGINE (Universal Format + Cookie Fix)
 // =========================================================================
 
 function formatTimestamp(sec) {
@@ -334,7 +320,7 @@ function formatTimestamp(sec) {
 
 function runFfmpeg(args) {
     return new Promise((resolve, reject) => {
-        execFile(ffmpegPath, args, { maxBuffer: 1024 * 1024 * 25 }, (err, stdout, stderr) => {
+        execFile(ffmpegPath, args, { maxBuffer: 1024 * 1024 * 30 }, (err, stdout, stderr) => {
             if (err) return reject(new Error(stderr || err.message));
             resolve(stdout);
         });
@@ -399,22 +385,26 @@ async function processClipTask(task) {
     let cookieFilePath = null;
     try {
         await ensureLatestYtDlp();
-        task.progressText = 'Connecting to YouTube stream (Anti-Bot mode)...';
+        task.progressText = 'Connecting to YouTube stream...';
 
+        const hasCookies = Boolean(task.ytCookies && task.ytCookies.trim().length > 10);
         const baseYtArgs = [
             '--no-warnings',
             '--no-playlist',
             '--geo-bypass',
-            '--extractor-args', 'youtube:player_client=android,ios,web'
+            '--ffmpeg-location', ffmpegPath
         ];
 
-        if (task.ytCookies && task.ytCookies.trim().length > 10) {
+        if (hasCookies) {
             cookieFilePath = path.join(clipsDir, `cookies_${task.taskId}.txt`);
             fs.writeFileSync(cookieFilePath, task.ytCookies.trim(), 'utf8');
             baseYtArgs.push('--cookies', cookieFilePath);
+            baseYtArgs.push('--extractor-args', 'youtube:player_client=web,mweb');
+        } else {
+            baseYtArgs.push('--extractor-args', 'youtube:player_client=android,ios,web');
         }
 
-        const rawJson = await runYtDlpJson(task.youtubeUrl, [
+        const rawJson = await runYtDlp(task.youtubeUrl, [
             ...baseYtArgs,
             '--dump-single-json',
             '--skip-download'
@@ -425,20 +415,23 @@ async function processClipTask(task) {
         const segments = selectSmartSegments(info, task.clipDuration, task.clipCount);
         task.totalExpected = segments.length;
 
+        let lastSegError = '';
+
         for (let i = 0; i < segments.length; i++) {
             const seg = segments[i];
             task.progressText = `Cutting & rendering 9:16 clip ${i + 1}/${segments.length}...`;
 
-            const rawTempPath = path.join(clipsDir, `raw_${task.taskId}_${i}_${Date.now()}.mp4`);
+            const rawTempBase = path.join(clipsDir, `raw_${task.taskId}_${i}_${Date.now()}`);
+            const rawTempPath = `${rawTempBase}.mp4`;
             const finalFileName = `gta6_clip_${task.taskId}_${i + 1}.mp4`;
             const finalClipPath = path.join(clipsDir, finalFileName);
 
             try {
                 if (seg.isLiveChunk) {
-                    const streamUrlRaw = await runYtDlpJson(task.youtubeUrl, [
+                    const streamUrlRaw = await runYtDlp(task.youtubeUrl, [
                         ...baseYtArgs,
                         '--get-url',
-                        '-f', 'best[height<=720][ext=mp4]/best[height<=720]/best'
+                        '-f', 'b[height<=720]/bv*[height<=720]/b'
                     ]);
                     const directUrl = String(streamUrlRaw).trim().split('\n')[0];
                     await runFfmpeg([
@@ -454,18 +447,22 @@ async function processClipTask(task) {
                     ]);
                 } else {
                     const sectionRange = `*${seg.start}-${seg.end}`;
-                    await runYtDlpJson(task.youtubeUrl, [
+                    await runYtDlp(task.youtubeUrl, [
                         ...baseYtArgs,
-                        '-o', rawTempPath,
-                        '-f', 'bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[height<=720][ext=mp4]/best[height<=720]',
+                        '-o', `${rawTempBase}.%(ext)s`,
+                        '-f', 'bv*[height<=720]+ba/b[height<=720]/bv*+ba/b',
                         '--merge-output-format', 'mp4',
-                        '--download-sections', sectionRange,
-                        '--force-keyframes-at-cuts'
+                        '--download-sections', sectionRange
                     ]);
                 }
 
-                if (!fs.existsSync(rawTempPath)) {
-                    throw new Error('Segment download produced empty file.');
+                // Locate downloaded segment file regardless of extension
+                const actualDownloadedFile = fs.readdirSync(clipsDir)
+                    .map(f => path.join(clipsDir, f))
+                    .find(p => p.startsWith(rawTempBase));
+
+                if (!actualDownloadedFile || !fs.existsSync(actualDownloadedFile)) {
+                    throw new Error('Segment download produced no output file.');
                 }
 
                 const vfFilter = task.layoutStyle === 'crop'
@@ -474,7 +471,7 @@ async function processClipTask(task) {
 
                 await runFfmpeg([
                     '-y',
-                    '-i', rawTempPath,
+                    '-i', actualDownloadedFile,
                     '-vf', vfFilter,
                     '-r', '30',
                     '-c:v', 'libx264',
@@ -487,7 +484,7 @@ async function processClipTask(task) {
                     finalClipPath
                 ]);
 
-                safeDeleteFile(rawTempPath);
+                safeDeleteFile(actualDownloadedFile);
 
                 const publicUrl = `${task.baseUrl}/clips/${finalFileName}`;
                 const fileSize = fs.statSync(finalClipPath).size;
@@ -519,14 +516,18 @@ async function processClipTask(task) {
 
                 task.clips.push(clipObj);
             } catch (segErr) {
-                safeDeleteFile(rawTempPath);
+                lastSegError = segErr.message;
+                for (const f of fs.readdirSync(clipsDir)) {
+                    const full = path.join(clipsDir, f);
+                    if (full.startsWith(rawTempBase)) safeDeleteFile(full);
+                }
                 console.warn(`Clip #${i + 1} skipped:`, segErr.message);
             }
         }
 
         if (task.clips.length === 0) {
             task.status = 'error';
-            task.errorMsg = 'Could not extract clips. If YouTube blocked cloud IP, paste YouTube Cookies below and retry.';
+            task.errorMsg = lastSegError || 'Could not extract clips from this stream.';
         } else {
             task.status = 'done';
             task.progressText = `Generated ${task.clips.length} vertical 9:16 clip(s)!`;
@@ -761,5 +762,5 @@ app.post('/api/clip-to-ig', (req, res) => {
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
-    console.log(`🚀 InstaFlow V2.1 (Cloud Queue + GTA 6 Clipper) running on http://localhost:${PORT}`);
+    console.log(`🚀 InstaFlow V2.2 (Cloud Queue + GTA 6 Clipper) running on http://localhost:${PORT}`);
 });
