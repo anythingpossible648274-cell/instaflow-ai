@@ -4,8 +4,8 @@
 "description": "Instagram Auto-Caption and Video Uploader Website",
 "main": "server.js",
 "scripts": {
-"postinstall": "npx playwright install chromium",
-"start": "node server.js"
+"postinstall": "PLAYWRIGHT_BROWSERS_PATH=0 npx playwright install chromium",
+"start": "PLAYWRIGHT_BROWSERS_PATH=0 npx playwright install chromium && PLAYWRIGHT_BROWSERS_PATH=0 node server.js"
 },
 "dependencies": {
 "cors": "^2.8.5",
