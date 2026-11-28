@@ -1,4 +1,4 @@
-// server.js - V2.2: Zero-Disk-Leak Cloud Queue + GTA 6 Stream Clipper (Universal Format & Cookie Fix)
+// server.js - V2.5: Zero-Disk-Leak Cloud Queue + Background GTA 6 Clipper + 24h Clips Vault
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
@@ -80,7 +80,7 @@ function runYtDlp(url, extraArgs = []) {
 function cleanYtError(raw) {
     const msg = String(raw || '');
     if (msg.includes('Sign in to confirm') || msg.includes('not a bot')) {
-        return 'YouTube blocked cloud IP ("Sign in to confirm you’re not a bot"). Paste fresh YouTube Cookies in the Optional Cookies box and retry!';
+        return 'YouTube blocked cloud IP ("Sign in to confirm you’re not a bot"). Paste fresh YouTube Cookies in Optional Cookies box and retry!';
     }
     const errLine = msg.split('\n').find(l => l.includes('ERROR:'));
     return errLine ? errLine.replace(/^.*ERROR:\s*/, '').trim() : msg.slice(0, 240);
@@ -98,8 +98,11 @@ const upload = multer({ storage, limits: { fileSize: 150 * 1024 * 1024 } });
 
 const cloudJobs = new Map();
 const clipTasks = new Map();
+const savedClipsVault = new Map(); // Stores all generated clips up to 24 hours
 let activeWorkers = 0;
 const MAX_CONCURRENT_WORKERS = 2;
+
+const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000;
 
 function safeDeleteFile(filePath) {
     if (filePath && fs.existsSync(filePath)) {
@@ -112,20 +115,30 @@ function safeDeleteFile(filePath) {
     }
 }
 
+// Auto-cleanup sweeper: deletes finished IG queue files immediately, and auto-deletes Saved Clips after 24 hours
 setInterval(() => {
     const now = Date.now();
-    const MAX_AGE_MS = 20 * 60 * 1000;
+    const MAX_JOB_AGE_MS = 20 * 60 * 1000;
+
     for (const [id, job] of cloudJobs.entries()) {
-        if (job.status !== 'queued' && job.status !== 'posting' && (now - job.createdAt > MAX_AGE_MS)) {
-            safeDeleteFile(job.tempFilePath);
+        if (job.status !== 'queued' && job.status !== 'posting' && (now - job.createdAt > MAX_JOB_AGE_MS)) {
+            const linkedClip = Array.from(savedClipsVault.values()).find(c => c.filePath === job.tempFilePath);
+            if (!linkedClip) {
+                safeDeleteFile(job.tempFilePath);
+            }
             cloudJobs.delete(id);
         }
     }
+
+    for (const [clipId, clip] of savedClipsVault.entries()) {
+        if (now - clip.createdAt >= TWENTY_FOUR_HOURS_MS) {
+            safeDeleteFile(clip.filePath);
+            savedClipsVault.delete(clipId);
+        }
+    }
+
     for (const [taskId, task] of clipTasks.entries()) {
-        if (task.status !== 'processing' && (now - task.createdAt > MAX_AGE_MS)) {
-            for (const c of task.clips) {
-                if (!c.inIgQueue) safeDeleteFile(c.filePath);
-            }
+        if (task.status !== 'processing' && (now - task.createdAt > TWENTY_FOUR_HOURS_MS)) {
             clipTasks.delete(taskId);
         }
     }
@@ -275,7 +288,8 @@ function pumpCloudQueue() {
                 nextJob.status = 'error';
                 nextJob.errorMsg = err.message || 'Publish failed';
             } finally {
-                if (nextJob.status === 'done') {
+                // Delete immediately if it's a direct uploader file (Saved Clips stay in vault for 24h unless manually deleted)
+                if (nextJob.status === 'done' && !nextJob.keepInVault) {
                     safeDeleteFile(nextJob.tempFilePath);
                 }
                 activeWorkers--;
@@ -285,7 +299,7 @@ function pumpCloudQueue() {
     }
 }
 
-function enqueueFileToIg({ igUserId, accessToken, filePath, publicVideoUrl, caption, originalName, fileSize }) {
+function enqueueFileToIg({ igUserId, accessToken, filePath, publicVideoUrl, caption, originalName, fileSize, keepInVault = false }) {
     const jobId = `job_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const job = {
         jobId,
@@ -299,6 +313,7 @@ function enqueueFileToIg({ igUserId, accessToken, filePath, publicVideoUrl, capt
         status: 'queued',
         errorMsg: '',
         mediaId: null,
+        keepInVault,
         createdAt: Date.now()
     };
     cloudJobs.set(jobId, job);
@@ -307,7 +322,7 @@ function enqueueFileToIg({ igUserId, accessToken, filePath, publicVideoUrl, capt
 }
 
 // =========================================================================
-// GTA 6 / YOUTUBE STREAM CLIPPER ENGINE (Universal Format + Cookie Fix)
+// GTA 6 / YOUTUBE STREAM CLIPPER ENGINE (Background Cloud + 24h Vault)
 // =========================================================================
 
 function formatTimestamp(sec) {
@@ -381,17 +396,43 @@ function selectSmartSegments(info, clipDuration, clipCount) {
     return liveSegments;
 }
 
+async function downloadSegmentWithFallbacks({ url, baseYtArgs, rawTempBase, sectionRange }) {
+    const attempts = [
+        [...baseYtArgs, '-o', `${rawTempBase}.%(ext)s`, '-f', 'bv*[height<=720]+ba/b[height<=720]/bv*+ba/b', '--merge-output-format', 'mp4', '--download-sections', sectionRange],
+        [...baseYtArgs, '-o', `${rawTempBase}.%(ext)s`, '-f', '18/22/best', '--download-sections', sectionRange],
+        [...baseYtArgs, '--extractor-args', 'youtube:player_client=mweb,tv_simply', '-o', `${rawTempBase}.%(ext)s`, '-f', 'bv*+ba/b', '--download-sections', sectionRange],
+        [...baseYtArgs, '--extractor-args', 'youtube:player_client=android,ios', '-o', `${rawTempBase}.%(ext)s`, '-f', 'bv*+ba/b', '--download-sections', sectionRange]
+    ];
+
+    let lastErr = null;
+    for (const args of attempts) {
+        try {
+            await runYtDlp(url, args);
+            const found = fs.readdirSync(clipsDir)
+                .map(f => path.join(clipsDir, f))
+                .find(p => p.startsWith(rawTempBase));
+            if (found && fs.existsSync(found)) return found;
+        } catch (err) {
+            lastErr = err;
+        }
+    }
+    throw lastErr || new Error('All stream format fallbacks failed.');
+}
+
 async function processClipTask(task) {
     let cookieFilePath = null;
     try {
         await ensureLatestYtDlp();
-        task.progressText = 'Connecting to YouTube stream...';
+        task.progressText = 'Connecting to YouTube stream in cloud...';
 
         const hasCookies = Boolean(task.ytCookies && task.ytCookies.trim().length > 10);
         const baseYtArgs = [
             '--no-warnings',
             '--no-playlist',
             '--geo-bypass',
+            '--no-check-formats',
+            '--js-runtimes', `node:${process.execPath}`,
+            '--remote-components', 'ejs:github',
             '--ffmpeg-location', ffmpegPath
         ];
 
@@ -399,9 +440,9 @@ async function processClipTask(task) {
             cookieFilePath = path.join(clipsDir, `cookies_${task.taskId}.txt`);
             fs.writeFileSync(cookieFilePath, task.ytCookies.trim(), 'utf8');
             baseYtArgs.push('--cookies', cookieFilePath);
-            baseYtArgs.push('--extractor-args', 'youtube:player_client=web,mweb');
+            baseYtArgs.push('--extractor-args', 'youtube:player_client=web,mweb,tv_simply');
         } else {
-            baseYtArgs.push('--extractor-args', 'youtube:player_client=android,ios,web');
+            baseYtArgs.push('--extractor-args', 'youtube:player_client=android,ios,mweb');
         }
 
         const rawJson = await runYtDlp(task.youtubeUrl, [
@@ -428,11 +469,13 @@ async function processClipTask(task) {
             const finalClipPath = path.join(clipsDir, finalFileName);
 
             try {
+                let actualDownloadedFile = null;
+
                 if (seg.isLiveChunk) {
                     const streamUrlRaw = await runYtDlp(task.youtubeUrl, [
                         ...baseYtArgs,
                         '--get-url',
-                        '-f', 'best[height<=720]/best'
+                        '-f', 'bv*[height<=720]+ba/b[height<=720]/b'
                     ]);
                     const directUrl = String(streamUrlRaw).trim().split('\n')[0];
                     await runFfmpeg([
@@ -446,32 +489,15 @@ async function processClipTask(task) {
                         '-b:a', '128k',
                         rawTempPath
                     ]);
+                    actualDownloadedFile = rawTempPath;
                 } else {
                     const sectionRange = `*${seg.start}-${seg.end}`;
-                    try {
-                        await runYtDlp(task.youtubeUrl, [
-                            ...baseYtArgs,
-                            '-o', `${rawTempBase}.%(ext)s`,
-                            '-f', 'bestvideo[height<=720]+bestaudio/best[height<=720]/best',
-                            '--merge-output-format', 'mp4',
-                            '--download-sections', sectionRange
-                        ]);
-                    } catch {
-                        await runYtDlp(task.youtubeUrl, [
-                            ...baseYtArgs,
-                            '-o', `${rawTempBase}.%(ext)s`,
-                            '--download-sections', sectionRange
-                        ]);
-                    }
-                }
-
-                // Locate downloaded segment file regardless of extension
-                const actualDownloadedFile = fs.readdirSync(clipsDir)
-                    .map(f => path.join(clipsDir, f))
-                    .find(p => p.startsWith(rawTempBase));
-
-                if (!actualDownloadedFile || !fs.existsSync(actualDownloadedFile)) {
-                    throw new Error('Segment download produced no output file.');
+                    actualDownloadedFile = await downloadSegmentWithFallbacks({
+                        url: task.youtubeUrl,
+                        baseYtArgs,
+                        rawTempBase,
+                        sectionRange
+                    });
                 }
 
                 const vfFilter = task.layoutStyle === 'crop'
@@ -497,16 +523,23 @@ async function processClipTask(task) {
 
                 const publicUrl = `${task.baseUrl}/clips/${finalFileName}`;
                 const fileSize = fs.statSync(finalClipPath).size;
+                const clipId = `clip_${task.taskId}_${i + 1}`;
+                const now = Date.now();
+
                 const clipObj = {
-                    clipId: `clip_${task.taskId}_${i + 1}`,
-                    title: `${seg.label} - ${task.videoTitle.slice(0, 35)}`,
+                    clipId,
+                    igUserId: task.igUserId,
+                    title: `${seg.label} • ${task.videoTitle.slice(0, 42)}`,
                     fileName: finalFileName,
                     filePath: finalClipPath,
                     publicUrl,
                     fileSize,
                     duration: task.clipDuration,
+                    caption: task.caption,
                     inIgQueue: false,
-                    igJobId: null
+                    igJobId: null,
+                    createdAt: now,
+                    expiresAt: now + TWENTY_FOUR_HOURS_MS
                 };
 
                 if (task.autoPostToIg && task.igUserId && task.accessToken) {
@@ -517,13 +550,15 @@ async function processClipTask(task) {
                         publicVideoUrl: publicUrl,
                         caption: task.caption,
                         originalName: finalFileName,
-                        fileSize
+                        fileSize,
+                        keepInVault: true
                     });
                     clipObj.inIgQueue = true;
                     clipObj.igJobId = job.jobId;
                 }
 
-                task.clips.push(clipObj);
+                savedClipsVault.set(clipId, clipObj);
+                task.generatedCount++;
             } catch (segErr) {
                 lastSegError = segErr.message;
                 for (const f of fs.readdirSync(clipsDir)) {
@@ -534,12 +569,12 @@ async function processClipTask(task) {
             }
         }
 
-        if (task.clips.length === 0) {
+        if (task.generatedCount === 0) {
             task.status = 'error';
             task.errorMsg = lastSegError || 'Could not extract clips from this stream.';
         } else {
             task.status = 'done';
-            task.progressText = `Generated ${task.clips.length} vertical 9:16 clip(s)!`;
+            task.progressText = `Done! ${task.generatedCount} vertical 9:16 clip(s) saved to Saved Clips.`;
         }
     } catch (err) {
         task.status = 'error';
@@ -604,7 +639,8 @@ app.post('/api/enqueue-reel', upload.single('video'), (req, res) => {
         publicVideoUrl,
         caption,
         originalName: originalName || req.file.originalname || 'video.mp4',
-        fileSize: fileSize || req.file.size
+        fileSize: fileSize || req.file.size,
+        keepInVault: false
     });
 
     res.json({
@@ -654,13 +690,14 @@ app.post('/api/clear-jobs', (req, res) => {
     const igUserId = (req.body.igUserId || '').trim();
     for (const [id, job] of cloudJobs.entries()) {
         if ((!igUserId || job.igUserId === igUserId) && (job.status === 'done' || job.status === 'error')) {
-            safeDeleteFile(job.tempFilePath);
+            if (!job.keepInVault) safeDeleteFile(job.tempFilePath);
             cloudJobs.delete(id);
         }
     }
     res.json({ success: true });
 });
 
+// Start background YouTube clipping task
 app.post('/api/clip-youtube', (req, res) => {
     const {
         youtubeUrl,
@@ -696,10 +733,10 @@ app.post('/api/clip-youtube', (req, res) => {
         baseUrl,
         videoTitle: '',
         status: 'processing',
-        progressText: 'Starting YouTube stream clipper...',
+        progressText: 'Running in cloud! You can close browser or turn off net now.',
         errorMsg: '',
         totalExpected: Math.min(8, Math.max(1, Number(clipCount) || 3)),
-        clips: [],
+        generatedCount: 0,
         createdAt: Date.now()
     };
 
@@ -709,46 +746,75 @@ app.post('/api/clip-youtube', (req, res) => {
     res.json({ success: true, taskId });
 });
 
-app.get('/api/clip-task/:taskId', (req, res) => {
-    const task = clipTasks.get(req.params.taskId);
-    if (!task) return res.status(404).json({ error: 'Clip task not found.' });
+// Get active/latest clipper status (so user sees Done even after reopening browser)
+app.get('/api/clipper-status', (req, res) => {
+    const igUserId = (req.query.igUserId || '').trim();
+    const tasks = Array.from(clipTasks.values())
+        .filter(t => !igUserId || t.igUserId === igUserId)
+        .sort((a, b) => b.createdAt - a.createdAt);
 
-    const enrichedClips = task.clips.map(c => {
+    const latest = tasks[0] || null;
+    if (!latest) return res.json({ task: null });
+
+    res.json({
+        task: {
+            taskId: latest.taskId,
+            videoTitle: latest.videoTitle,
+            status: latest.status,
+            progressText: latest.progressText,
+            errorMsg: latest.errorMsg,
+            generatedCount: latest.generatedCount,
+            totalExpected: latest.totalExpected
+        }
+    });
+});
+
+// Get all Saved Clips in the 24-hour Vault
+app.get('/api/saved-clips', (req, res) => {
+    const igUserId = (req.query.igUserId || '').trim();
+    const now = Date.now();
+
+    const list = [];
+    for (const [clipId, c] of savedClipsVault.entries()) {
+        if (!fs.existsSync(c.filePath) || now >= c.expiresAt) {
+            safeDeleteFile(c.filePath);
+            savedClipsVault.delete(clipId);
+            continue;
+        }
+        if (igUserId && c.igUserId && c.igUserId !== igUserId) continue;
+
         const igJob = c.igJobId ? cloudJobs.get(c.igJobId) : null;
-        return {
+        const hoursLeft = Math.max(1, Math.ceil((c.expiresAt - now) / (60 * 60 * 1000)));
+
+        list.push({
             clipId: c.clipId,
             title: c.title,
             fileName: c.fileName,
             publicUrl: c.publicUrl,
             fileSize: c.fileSize,
             duration: c.duration,
+            hoursLeft,
             inIgQueue: c.inIgQueue,
             igStatus: igJob ? igJob.status : null,
-            igError: igJob ? igJob.errorMsg : null
-        };
-    });
+            igError: igJob ? igJob.errorMsg : null,
+            createdAt: c.createdAt
+        });
+    }
 
-    res.json({
-        taskId: task.taskId,
-        videoTitle: task.videoTitle,
-        status: task.status,
-        progressText: task.progressText,
-        errorMsg: task.errorMsg,
-        totalExpected: task.totalExpected,
-        clips: enrichedClips
-    });
+    list.sort((a, b) => b.createdAt - a.createdAt);
+    res.json({ clips: list });
 });
 
-app.post('/api/clip-to-ig', (req, res) => {
-    const { taskId, clipId, igUserId, accessToken, caption } = req.body;
-    const task = clipTasks.get(taskId);
-    if (!task) return res.status(404).json({ error: 'Clip task expired.' });
-
-    const clip = task.clips.find(c => c.clipId === clipId);
-    if (!clip) return res.status(404).json({ error: 'Clip not found.' });
+// Upload a Saved Clip to Instagram Cloud Queue
+app.post('/api/saved-clips/:clipId/upload-ig', (req, res) => {
+    const clip = savedClipsVault.get(req.params.clipId);
+    if (!clip) return res.status(404).json({ error: 'Clip not found or expired.' });
     if (!fs.existsSync(clip.filePath)) {
-        return res.status(410).json({ error: 'Clip file was already cleaned up.' });
+        savedClipsVault.delete(req.params.clipId);
+        return res.status(410).json({ error: 'Clip file no longer exists on server.' });
     }
+
+    const { igUserId, accessToken, caption } = req.body;
     if (!igUserId || !accessToken) {
         return res.status(401).json({ error: 'Instagram account not connected.' });
     }
@@ -758,9 +824,10 @@ app.post('/api/clip-to-ig', (req, res) => {
         accessToken,
         filePath: clip.filePath,
         publicVideoUrl: clip.publicUrl,
-        caption: caption || task.caption || '',
+        caption: caption || clip.caption || '',
         originalName: clip.fileName,
-        fileSize: clip.fileSize
+        fileSize: clip.fileSize,
+        keepInVault: true
     });
 
     clip.inIgQueue = true;
@@ -769,7 +836,17 @@ app.post('/api/clip-to-ig', (req, res) => {
     res.json({ success: true, jobId: job.jobId });
 });
 
+// Manually delete a Saved Clip immediately to free Render disk space
+app.delete('/api/saved-clips/:clipId', (req, res) => {
+    const clip = savedClipsVault.get(req.params.clipId);
+    if (!clip) return res.status(404).json({ error: 'Clip not found.' });
+
+    safeDeleteFile(clip.filePath);
+    savedClipsVault.delete(req.params.clipId);
+    res.json({ success: true });
+});
+
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
-    console.log(`🚀 InstaFlow V2.2 (Cloud Queue + GTA 6 Clipper) running on http://localhost:${PORT}`);
+    console.log(`🚀 InstaFlow V2.5 (Cloud Queue + Background Clipper + 24h Vault) running on http://localhost:${PORT}`);
 });
