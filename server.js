@@ -555,26 +555,12 @@ async function processBackgroundClipperTask(task) {
             const clipId = `clip_${Date.now()}_${i + 1}_${Math.random().toString(36).slice(2, 6)}`;
             const finalClipFilename = `${clipId}.mp4`;
             const finalClipPath = path.join(clipsDir, finalClipFilename);
+            const tempRawPath = path.join(clipsDir, `raw_${clipId}.mp4`);
 
-            const vfFilter = task.layoutStyle === 'crop'
-                ? 'scale=720:1280:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=720:1280,fps=30,setsar=1'
-                : 'split[bg][fg];[bg]scale=90:160:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=90:160,boxblur=4:1,scale=720:1280:flags=fast_bilinear[bgb];[fg]scale=720:-2:flags=fast_bilinear[fgb];[bgb][fgb]overlay=(W-w)/2:(H-h)/2,fps=30,setsar=1';
-
-            // Instant HTTP byte-range seek (-ss BEFORE -i skips 9 hours in 0.5s!)
-            const ffmpegArgs = [
-                '-y',
-                '-reconnect', '1',
-                '-reconnect_streamed', '1',
-                '-reconnect_delay_max', '3',
-                '-user_agent', ua,
-                '-referer', referer,
-                '-ss', String(seg.start),
-                '-t', String(durSec),
-                '-i', streamSource.videoUrl
-            ];
-
-            if (streamSource.audioUrl) {
-                ffmpegArgs.push(
+            try {
+                // Step 1: Grab ONLY the 30s chunk to disk using stream copy (~5MB, uses <20MB RAM!)
+                const grabArgs = [
+                    '-y',
                     '-reconnect', '1',
                     '-reconnect_streamed', '1',
                     '-reconnect_delay_max', '3',
@@ -582,27 +568,61 @@ async function processBackgroundClipperTask(task) {
                     '-referer', referer,
                     '-ss', String(seg.start),
                     '-t', String(durSec),
-                    '-i', streamSource.audioUrl,
-                    '-map', '0:v:0',
-                    '-map', '1:a:0'
-                );
+                    '-i', streamSource.videoUrl
+                ];
+
+                if (streamSource.audioUrl) {
+                    grabArgs.push(
+                        '-reconnect', '1',
+                        '-reconnect_streamed', '1',
+                        '-reconnect_delay_max', '3',
+                        '-user_agent', ua,
+                        '-referer', referer,
+                        '-ss', String(seg.start),
+                        '-t', String(durSec),
+                        '-i', streamSource.audioUrl,
+                        '-map', '0:v:0',
+                        '-map', '1:a:0',
+                        '-c:v', 'copy',
+                        '-c:a', 'aac',
+                        '-b:a', '96k',
+                        '-shortest',
+                        tempRawPath
+                    );
+                } else {
+                    grabArgs.push(
+                        '-c', 'copy',
+                        tempRawPath
+                    );
+                }
+
+                await runFfmpeg(grabArgs, 90000);
+
+                // Step 2: Render local 30s chunk into 9:16 using single-thread low-RAM mode (<90MB RAM!)
+                const vfFilter = task.layoutStyle === 'crop'
+                    ? 'scale=720:1280:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=720:1280,fps=30,setsar=1'
+                    : 'split[bg][fg];[bg]scale=90:160:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=90:160,boxblur=4:1,scale=720:1280:flags=fast_bilinear[bgb];[fg]scale=720:-2:flags=fast_bilinear[fgb];[bgb][fgb]overlay=(W-w)/2:(H-h)/2,fps=30,setsar=1';
+
+                const renderArgs = [
+                    '-y',
+                    '-i', tempRawPath,
+                    '-vf', vfFilter,
+                    '-c:v', 'libx264',
+                    '-preset', 'ultrafast',
+                    '-tune', 'fastdecode',
+                    '-crf', '26',
+                    '-threads', '1',
+                    '-rc-lookahead', '5',
+                    '-c:a', 'aac',
+                    '-b:a', '96k',
+                    '-movflags', '+faststart',
+                    finalClipPath
+                ];
+
+                await runFfmpeg(renderArgs, 90000);
+            } finally {
+                safeUnlink(tempRawPath);
             }
-
-            ffmpegArgs.push(
-                '-vf', vfFilter,
-                '-c:v', 'libx264',
-                '-preset', 'ultrafast',
-                '-tune', 'fastdecode',
-                '-crf', '25',
-                '-threads', '0',
-                '-c:a', 'aac',
-                '-b:a', '128k',
-                '-shortest',
-                '-movflags', '+faststart',
-                finalClipPath
-            );
-
-            await runFfmpeg(ffmpegArgs, 120000);
 
             const stat = fs.statSync(finalClipPath);
             const publicUrl = `${task.serverBaseUrl}/clips/${finalClipFilename}`;
