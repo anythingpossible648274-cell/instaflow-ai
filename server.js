@@ -11,10 +11,12 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 
+// Serve the frontend HTML file directly
 app.get('/', (req, res) => {
     res.sendFile(path.join(__dirname, 'insta_auto_poster.html'));
 });
 
+// Ensure uploads directory exists
 const uploadDir = path.join(__dirname, 'uploads');
 if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir);
 
@@ -52,12 +54,10 @@ async function launchRealChrome(useSavedState = false) {
     });
 
     const contextOptions = {
-        viewport: { width: 412, height: 915 },
-        userAgent: 'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+        viewport: { width: 1280, height: 800 },
+        userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
         locale: 'en-IN',
-        timezoneId: 'Asia/Kolkata',
-        isMobile: true,
-        hasTouch: true
+        timezoneId: 'Asia/Kolkata'
     };
 
     if (useSavedState && fs.existsSync(SESSION_STATE_PATH)) {
@@ -95,31 +95,36 @@ app.post('/api/ig-login', async (req, res) => {
             waitUntil: 'domcontentloaded',
             timeout: 45000
         });
-        await page.waitForTimeout(2500);
+        await page.waitForTimeout(3000);
 
-        // Dismiss cookie banner if shown
+        // Dismiss cookie banner if present
         const allowCookiesBtn = page.locator('button:has-text("Allow all cookies"), button:has-text("Accept")').first();
         if (await allowCookiesBtn.isVisible().catch(() => false)) {
             await allowCookiesBtn.click().catch(() => {});
             await page.waitForTimeout(1000);
         }
 
-        // On mobile web, Instagram often shows a splash "Log in" button first before revealing inputs
-        const splashLoginBtn = page.locator('button:has-text("Log in"), a:has-text("Log in"), div[role="button"]:has-text("Log in")').first();
-        const userInput = page.locator('input[name="username"], input[name="email"], input[aria-label*="username" i], input[aria-label*="Phone number" i]').first();
-
-        if (!(await userInput.isVisible().catch(() => false)) && (await splashLoginBtn.isVisible().catch(() => false))) {
-            await splashLoginBtn.click().catch(() => {});
-            await page.waitForTimeout(2000);
+        // Handle splash screen if Instagram shows a "Log in" button before inputs
+        const userInput = page.locator('input[name="username"], input[name="email"], input[aria-label*="username" i], input[aria-label*="Phone number" i], input[type="text"]').first();
+        if (!(await userInput.isVisible().catch(() => false))) {
+            const splashLoginBtn = page.locator('button:has-text("Log in"), a:has-text("Log in"), div[role="button"]:has-text("Log in")').first();
+            if (await splashLoginBtn.isVisible().catch(() => false)) {
+                await splashLoginBtn.click().catch(() => {});
+                await page.waitForTimeout(2000);
+            }
         }
 
         const passInput = page.locator('input[name="password"], input[name="pass"], input[type="password"]').first();
 
-        await userInput.waitFor({ state: 'visible', timeout: 20000 });
+        await userInput.waitFor({ state: 'visible', timeout: 25000 });
+        await userInput.click();
         await userInput.fill(cleanUser);
-        await page.waitForTimeout(500);
+        await page.waitForTimeout(400);
+
+        await passInput.waitFor({ state: 'visible', timeout: 10000 });
+        await passInput.click();
         await passInput.fill(password);
-        await page.waitForTimeout(500);
+        await page.waitForTimeout(400);
 
         const submitBtn = page.locator('button[type="submit"], button:has-text("Log in"), div[role="button"]:has-text("Log in")').first();
         if (await submitBtn.isVisible().catch(() => false)) {
@@ -128,8 +133,8 @@ app.post('/api/ig-login', async (req, res) => {
             await passInput.press('Enter');
         }
 
-        // Wait up to 14 seconds for redirect, checkpoint, 2FA, or error message
-        for (let i = 0; i < 14; i++) {
+        // Wait up to 15 seconds for login success, checkpoint, or 2FA
+        for (let i = 0; i < 15; i++) {
             await page.waitForTimeout(1000);
             if (await isLoggedIn(context)) {
                 await context.storageState({ path: SESSION_STATE_PATH });
@@ -151,15 +156,20 @@ app.post('/api/ig-login', async (req, res) => {
         const currentUrl = page.url();
         const bodyText = await page.locator('body').innerText().catch(() => '');
 
-        // Check for wrong password
         if (bodyText.toLowerCase().includes('password was incorrect') || bodyText.toLowerCase().includes('check your password')) {
             await activeBrowser.close();
             activeBrowser = null;
             return res.status(401).json({ error: 'Incorrect Instagram password. Please check and try again.' });
         }
 
-        // If on checkpoint / challenge / two_factor, keep browser open and trigger Send Code if button exists
-        if (currentUrl.includes('/challenge/') || currentUrl.includes('/two_factor') || bodyText.toLowerCase().includes('security code') || bodyText.toLowerCase().includes('confirm') || bodyText.toLowerCase().includes('this was me')) {
+        if (
+            currentUrl.includes('/challenge/') ||
+            currentUrl.includes('/two_factor') ||
+            bodyText.toLowerCase().includes('security code') ||
+            bodyText.toLowerCase().includes('confirm') ||
+            bodyText.toLowerCase().includes('this was me') ||
+            bodyText.toLowerCase().includes('suspicious')
+        ) {
             const sendCodeBtn = page.locator('button:has-text("Send Security Code"), button:has-text("Send Code"), button:has-text("Continue"), button:has-text("This Was Me")').first();
             if (await sendCodeBtn.isVisible().catch(() => false)) {
                 await sendCodeBtn.click().catch(() => {});
@@ -179,7 +189,7 @@ app.post('/api/ig-login', async (req, res) => {
         await activeBrowser.close();
         activeBrowser = null;
         return res.status(401).json({
-            error: 'Login did not complete. Check your username/password or approve the login notification on your phone.'
+            error: `Login did not complete (${currentUrl}). Check credentials or approve the login alert on your phone.`
         });
 
     } catch (error) {
@@ -200,7 +210,6 @@ app.post('/api/verify-checkpoint', async (req, res) => {
     }
 
     try {
-        // First check if user already tapped "This Was Me" on their phone
         await pendingPage.reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
         await pendingPage.waitForTimeout(2000);
 
@@ -252,7 +261,7 @@ app.post('/api/verify-checkpoint', async (req, res) => {
     }
 });
 
-// ENDPOINT 3: Publish Video Reel via Real Chrome Session
+// ENDPOINT 3: Publish Video Reel via Real Desktop Chrome Session
 app.post('/api/publish-instagram', upload.single('video'), async (req, res) => {
     const tempFilePath = req.file ? req.file.path : null;
     const { caption } = req.body;
@@ -277,22 +286,35 @@ app.post('/api/publish-instagram', upload.single('video'), async (req, res) => {
             return res.status(401).json({ error: 'Instagram session expired. Please log in again.' });
         }
 
-        // Open Create / New Post dialog in mobile web view
-        const createBtn = page.locator('svg[aria-label="New post"], svg[aria-label="Create"], a[href="/create/select/"]').first();
-        await createBtn.waitFor({ state: 'visible', timeout: 15000 });
-
-        const [fileChooser] = await Promise.all([
-            page.waitForEvent('filechooser', { timeout: 15000 }).catch(() => null),
-            createBtn.click()
-        ]);
-
-        if (fileChooser) {
-            await fileChooser.setFiles(tempFilePath);
-        } else {
-            const fileInput = page.locator('input[type="file"]').first();
-            await fileInput.setInputFiles(tempFilePath, { timeout: 15000 });
+        // Dismiss "Turn on Notifications" popup if shown
+        const notNowBtn = page.locator('button:has-text("Not Now")').first();
+        if (await notNowBtn.isVisible().catch(() => false)) {
+            await notNowBtn.click().catch(() => {});
+            await page.waitForTimeout(1000);
         }
 
+        // Click "+ Create" on the left sidebar
+        const createBtn = page.locator('svg[aria-label="New post"], span:has-text("Create"), a:has-text("Create")').first();
+        await createBtn.waitFor({ state: 'visible', timeout: 15000 });
+        await createBtn.click();
+        await page.waitForTimeout(1500);
+
+        // Select "Reel" from the Create submenu (fallback to "Post" if Reel isn't listed separately)
+        const reelSubBtn = page.locator('span:has-text("Reel"), div[role="menuitem"]:has-text("Reel"), a:has-text("Reel")').first();
+        if (await reelSubBtn.isVisible().catch(() => false)) {
+            await reelSubBtn.click();
+            await page.waitForTimeout(1500);
+        } else {
+            const postSubBtn = page.locator('span:has-text("Post")').first();
+            if (await postSubBtn.isVisible().catch(() => false)) {
+                await postSubBtn.click().catch(() => {});
+                await page.waitForTimeout(1500);
+            }
+        }
+
+        // Upload video via file input
+        const fileInput = page.locator('input[type="file"]').first();
+        await fileInput.setInputFiles(tempFilePath, { timeout: 15000 });
         await page.waitForTimeout(3500);
 
         // Dismiss "Video posts are now shared as reels" popup if present
@@ -303,35 +325,34 @@ app.post('/api/publish-instagram', upload.single('video'), async (req, res) => {
         }
 
         // Step 1: Click Next (Crop)
-        const nextBtn1 = page.locator('button:has-text("Next"), div[role="button"]:has-text("Next")').first();
+        const nextBtn1 = page.locator('div[role="button"]:has-text("Next"), button:has-text("Next")').first();
         await nextBtn1.waitFor({ state: 'visible', timeout: 20000 });
         await nextBtn1.click();
         await page.waitForTimeout(2500);
 
-        // Step 2: Click Next (Filter/Edit) if second Next screen appears
-        const nextBtn2 = page.locator('button:has-text("Next"), div[role="button"]:has-text("Next")').first();
+        // Step 2: Click Next (Trim/Cover)
+        const nextBtn2 = page.locator('div[role="button"]:has-text("Next"), button:has-text("Next")').first();
         if (await nextBtn2.isVisible().catch(() => false)) {
             await nextBtn2.click();
             await page.waitForTimeout(2500);
         }
 
         // Step 3: Enter Caption
-        const captionBox = page.locator('textarea[aria-label*="Write a caption"], div[aria-label*="Write a caption"][role="textbox"]').first();
+        const captionBox = page.locator('div[aria-label*="Write a caption"][role="textbox"], textarea[aria-label*="Write a caption"]').first();
         await captionBox.waitFor({ state: 'visible', timeout: 15000 });
         await captionBox.click();
         await captionBox.fill(caption || '');
         await page.waitForTimeout(1000);
 
         // Step 4: Click Share
-        const shareBtn = page.locator('button:has-text("Share"), div[role="button"]:has-text("Share")').first();
+        const shareBtn = page.locator('div[role="button"]:has-text("Share"), button:has-text("Share")').first();
         await shareBtn.waitFor({ state: 'visible', timeout: 15000 });
         await shareBtn.click();
 
-        // Wait for "Your reel has been shared" or "Post shared"
+        // Wait for "Your reel has been shared"
         await page.waitForSelector('text=/shared/i', { timeout: 60000 });
         await page.waitForTimeout(2000);
 
-        // Update saved storage state
         await context.storageState({ path: SESSION_STATE_PATH });
         await activeBrowser.close();
         activeBrowser = null;
