@@ -115,7 +115,7 @@
                             <i class="fas fa-layer-group text-base"></i>
                         </div>
                         <p class="text-sm font-semibold text-gray-800">Tap to attach multiple videos</p>
-                        <p class="text-xs text-gray-400 mt-0.5">Select 1, 5, or 10+ videos from gallery</p>
+                        <p class="text-[11px] text-gray-400 mt-0.5">Long-press videos in gallery to select multiple</p>
                     </div>
                 </div>
 
@@ -131,9 +131,14 @@
                 <div id="queueSection" class="hidden flex-1 flex flex-col space-y-2 overflow-hidden">
                     <div class="flex justify-between items-center">
                         <span id="queueCountLabel" class="text-xs font-bold uppercase tracking-wider text-gray-500">Queue (0 Videos)</span>
-                        <button id="addMoreBtn" onclick="document.getElementById('videoInput').click()" class="text-xs font-semibold text-pink-600 hover:underline">
-                            + Add More
-                        </button>
+                        <div class="flex items-center gap-3">
+                            <button id="clearQueueBtn" onclick="resetQueue()" class="text-xs font-semibold text-gray-400 hover:text-red-500">
+                                Clear
+                            </button>
+                            <button id="addMoreBtn" onclick="document.getElementById('videoInput').click()" class="text-xs font-semibold text-pink-600 hover:underline">
+                                + Add More
+                            </button>
+                        </div>
                     </div>
 
                     <div id="videoQueueList" class="flex-1 overflow-y-auto space-y-2 pr-1"></div>
@@ -295,6 +300,7 @@
 
             event.target.value = "";
             renderQueue();
+            showToast(`${files.length} video${files.length > 1 ? 's' : ''} added! Queue total: ${videoQueue.length}`);
         }
 
         function removeVideoFromQueue(id) {
@@ -314,6 +320,7 @@
         }
 
         function resetQueue() {
+            if (isProcessingBatch) return;
             videoQueue = [];
             isProcessingBatch = false;
             renderQueue();
@@ -327,6 +334,7 @@
             const postBtn = document.getElementById('postBtn');
             const postBtnText = document.getElementById('postBtnText');
             const addMoreBtn = document.getElementById('addMoreBtn');
+            const clearQueueBtn = document.getElementById('clearQueueBtn');
 
             if (videoQueue.length === 0) {
                 uploadBox.classList.remove('hidden');
@@ -341,6 +349,7 @@
             queueSection.classList.remove('hidden');
             countLabel.innerText = `Queue (${videoQueue.length} Video${videoQueue.length > 1 ? 's' : ''})`;
             addMoreBtn.style.display = isProcessingBatch ? 'none' : 'inline';
+            clearQueueBtn.style.display = isProcessingBatch ? 'none' : 'inline';
 
             listEl.innerHTML = videoQueue.map((item, index) => {
                 let badgeHtml = '';
@@ -388,19 +397,26 @@
                                 ` : ''}
                             </div>
                         </div>
-                        ${item.errorMsg ? `<p class="text-[11px] text-red-600">${item.errorMsg}</p>` : ''}
+                        ${item.errorMsg ? `<p class="text-[11px] text-red-600 break-words">${item.errorMsg}</p>` : ''}
                     </div>
                 `;
             }).join('');
+
+            const pendingOrFailed = videoQueue.filter(v => v.status !== 'done').length;
+            const failedCount = videoQueue.filter(v => v.status === 'error').length;
 
             if (isProcessingBatch) {
                 postBtn.disabled = true;
                 postBtn.className = "w-full py-3.5 px-4 bg-gray-900 text-white font-semibold rounded-xl transition flex items-center justify-center gap-2 cursor-wait";
                 postBtnText.innerText = "Publishing Reels... Keep Open";
+            } else if (failedCount > 0) {
+                postBtn.disabled = false;
+                postBtn.className = "w-full py-3.5 px-4 ig-gradient text-white font-semibold rounded-xl shadow-md hover:opacity-95 transition flex items-center justify-center gap-2 cursor-pointer";
+                postBtnText.innerText = `Retry Failed (${failedCount} Video${failedCount > 1 ? 's' : ''})`;
             } else {
                 postBtn.disabled = false;
                 postBtn.className = "w-full py-3.5 px-4 ig-gradient text-white font-semibold rounded-xl shadow-md hover:opacity-95 transition flex items-center justify-center gap-2 cursor-pointer";
-                postBtnText.innerText = `Upload & Auto-Post (${videoQueue.length} Reel${videoQueue.length > 1 ? 's' : ''})`;
+                postBtnText.innerText = `Upload & Auto-Post (${pendingOrFailed} Reel${pendingOrFailed > 1 ? 's' : ''})`;
             }
         }
 
@@ -408,6 +424,13 @@
             if (isProcessingBatch || videoQueue.length === 0) return;
             hideToast();
             isProcessingBatch = true;
+
+            videoQueue.forEach(item => {
+                if (item.status === 'error') {
+                    item.status = 'waiting';
+                    item.errorMsg = '';
+                }
+            });
             renderQueue();
 
             const fixedCaption = document.getElementById('fixedCaptionInput').value.trim();
@@ -439,8 +462,12 @@
                     item.status = 'done';
                     renderQueue();
 
+                    // Safe 12-second cooldown between consecutive Reels so Meta Graph API never rate-limits
                     if (i < videoQueue.length - 1) {
-                        await new Promise(r => setTimeout(r, 1500));
+                        for (let sec = 12; sec > 0; sec--) {
+                            document.getElementById('postBtnText').innerText = `Next Reel in ${sec}s...`;
+                            await new Promise(r => setTimeout(r, 1000));
+                        }
                     }
 
                 } catch (err) {
@@ -454,10 +481,14 @@
             renderQueue();
 
             const successCount = videoQueue.filter(v => v.status === 'done').length;
-            if (successCount > 0) {
+            const failedCount = videoQueue.filter(v => v.status === 'error').length;
+
+            if (failedCount === 0 && successCount > 0) {
                 showBatchSuccessScreen(successCount);
+            } else if (successCount > 0 && failedCount > 0) {
+                showToast(`${successCount} Reel published, ${failedCount} failed! Tap Retry below.`, true);
             } else {
-                showToast("Uploads failed. Check your connection or token permissions.", true);
+                showToast("Uploads failed. Check the error message on each video below.", true);
             }
         }
 
