@@ -1,44 +1,63 @@
-// server.js - Complete Final Backend using Modern Instagram Web API (No App-Version Errors!)
+// ENDPOINT 1: Fast AI Caption Generator (Analyzes 3 video frames in ~2 seconds with auto-retry)
+app.post('/api/analyze-frames', async (req, res) => {
+    try {
+        const { frames, fileName, vibe, geminiKey } = req.body;
+        const apiKey = geminiKey || process.env.GEMINI_API_KEY;
+        if (!apiKey) {
+            return res.status(400).json({ error: 'Missing Gemini API key. Please enter it on the login screen.' });
+        }
 
-const express = require('express');
-const multer = require('multer');
-const cors = require('cors');
-const fs = require('fs');
-const path = require('path');
-const { GoogleGenAI } = require('@google/genai');
-require('dotenv').config();
+        const ai = new GoogleGenAI({ apiKey });
+        const prompt = `Look at these sequential frames from an Instagram Reel video (filename: "${fileName || 'reel.mp4'}"). 
+        Write an engaging Instagram Reel caption tailored specifically to what happens in these scenes. 
+        Tone/Vibe requested: ${vibe || 'viral'}. 
+        Include a strong hook in the first line, a call-to-action, and 5-7 relevant trending hashtags at the bottom. Return ONLY the caption text.`;
 
-const app = express();
-app.use(cors());
-app.use(express.json({ limit: '50mb' }));
-app.use(express.static(__dirname));
+        const parts = (frames || []).map((b64) => ({
+            inlineData: {
+                data: b64,
+                mimeType: 'image/jpeg'
+            }
+        }));
+        parts.push(prompt);
 
-app.get('/', (req, res) => {
-    res.sendFile(path.join(__dirname, 'insta_auto_poster.html'));
+        let response = null;
+        let lastErr = null;
+        for (let attempt = 1; attempt <= 3; attempt++) {
+            try {
+                response = await ai.models.generateContent({
+                    model: 'gemini-3.8-flash',
+                    contents: parts
+                });
+                break;
+            } catch (err) {
+                lastErr = err;
+                if (attempt < 3) await new Promise((r) => setTimeout(r, 2000 * attempt));
+            }
+        }
+
+        if (!response) throw lastErr || new Error('AI busy, please tap Retry.');
+
+        res.json({
+            success: true,
+            caption: response.text.trim()
+        });
+
+    } catch (error) {
+        console.error('AI Analysis Error:', error);
+        res.status(500).json({ error: error.message || 'Failed to generate caption' });
+    }
 });
 
-if (!fs.existsSync('uploads')) fs.mkdirSync('uploads');
-const upload = multer({ dest: 'uploads/' });
+// ENDPOINT 2: Publish Video + Cover + AI Caption to Instagram via Web Upload API
+app.post('/api/publish-instagram', upload.single('video'), async (req, res) => {
+    const tempFilePath = req.file ? req.file.path : req.body.tempFilePath;
+    const { caption, coverBase64 } = req.body;
 
-const SESSION_FILE = path.join(__dirname, 'ig_web_session.json');
-
-const WEB_USER_AGENT = 'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
-const IG_WEB_APP_ID = '936619743392459';
-
-// Helper to parse and merge Set-Cookie headers
-function mergeCookies(existingCookies, setCookieHeaders) {
-    const jar = { ...existingCookies };
-    if (!setCookieHeaders) return jar;
-    const list = Array.isArray(setCookieHeaders) ? setCookieHeaders : [setCookieHeaders];
-    for (const raw of list) {
-        const firstPart = raw.split(';')[0];
-        const eqIdx = firstPart.indexOf('=');
-        if (eqIdx > 0) {
-            const name = firstPart.slice(0, eqIdx).trim();
-            const val = firstPart.slice(eqIdx + 1).trim();
-            if (val && val !== '""') {
-                jar[name] = val;
-            }
+    try {
+        if (!tempFilePath || !fs.existsSync(tempFilePath)) {
+            return res.status(400).json({ error: 'Video file missing. Please tap Retry.' });
+        }
         }
     }
     return jar;
