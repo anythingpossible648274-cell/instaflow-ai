@@ -43,7 +43,7 @@ let ytDlpReadyPromise = null;
 
 function downloadFileFollowRedirects(url, destPath) {
     return new Promise((resolve, reject) => {
-        https.get(url, { headers: { 'User-Agent': 'InstaFlow-Server/2.8' } }, (res) => {
+        https.get(url, { headers: { 'User-Agent': 'InstaFlow-Server/3.0' } }, (res) => {
             if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
                 return resolve(downloadFileFollowRedirects(res.headers.location, destPath));
             }
@@ -91,7 +91,7 @@ app.get('/', (req, res) => {
     if (fs.existsSync(htmlPath)) {
         res.sendFile(htmlPath);
     } else {
-        res.send('InstaFlow V2.8 Server Running.');
+        res.send('InstaFlow V3.0 Server Running.');
     }
 });
 
@@ -109,7 +109,7 @@ const upload = multer({ storage });
 const cloudJobs = [];
 const clipperTasks = new Map();
 const savedClipsVault = [];
-const CLIP_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours auto-expiry
+const CLIP_TTL_MS = 24 * 60 * 60 * 1000;
 
 function safeUnlink(filePath) {
     if (!filePath) return;
@@ -329,7 +329,7 @@ app.post('/api/clear-jobs', (req, res) => {
 });
 
 // =========================================================================
-// V2.8 INSTANT 9-HOUR STREAM SEEKER + VIRAL HEATMAP CLIPPER
+// V3.0 ACTIVE LIVE STREAM + 9-HOUR ENDED STREAM DUAL-ENGINE CLIPPER
 // =========================================================================
 
 function runFfmpeg(args, timeoutMs = 120000) {
@@ -338,14 +338,24 @@ function runFfmpeg(args, timeoutMs = 120000) {
         let stderr = '';
         const timer = setTimeout(() => {
             try { proc.kill('SIGKILL'); } catch {}
-            reject(new Error('Clip render timed out (slow stream segment).'));
+            reject(new Error('Clip render timed out.'));
         }, timeoutMs);
 
-        proc.stderr.on('data', (d) => { stderr += d.toString(); });
+        proc.stderr.on('data', (d) => {
+            stderr += d.toString();
+            if (stderr.length > 4000) stderr = stderr.slice(-4000);
+        });
         proc.on('close', (code) => {
             clearTimeout(timer);
-            if (code === 0) resolve();
-            else reject(new Error(`FFmpeg error (${code}): ${stderr.slice(-240)}`));
+            if (code === 0) return resolve();
+            const cleanLines = stderr
+                .split('\n')
+                .map((l) => l.trim())
+                .filter((l) => l && !l.startsWith('lib') && !l.startsWith('configuration:') && !l.startsWith('built with') && !l.startsWith('ffmpeg version'));
+            const reason = code === null
+                ? 'Memory limit hit on stream segment (retrying lighter format)'
+                : (cleanLines.slice(-2).join(' | ') || `Exit code ${code}`);
+            reject(new Error(`FFmpeg: ${reason}`));
         });
         proc.on('error', (err) => {
             clearTimeout(timer);
@@ -382,7 +392,6 @@ async function runYtDlp(url, argsArray) {
     return runner(url, rawArgs);
 }
 
-// Pick ONLY top viral moments (using YouTube Most-Replayed Heatmap + smart spacing)
 function selectViralHighlightSegments(info, clipDuration, clipCount) {
     const duration = Number(info.duration) || 0;
     const isLive = Boolean(info.is_live);
@@ -401,7 +410,6 @@ function selectViralHighlightSegments(info, clipDuration, clipCount) {
         if (picked.length > 0) return picked;
     }
 
-    // For long ended streams without heatmap: pick action zones (15%, 45%, 75% into stream)
     if (!isLive && duration > clipDuration) {
         const segments = [];
         const anchors = [0.18, 0.45, 0.72, 0.30, 0.60, 0.85];
@@ -413,27 +421,35 @@ function selectViralHighlightSegments(info, clipDuration, clipCount) {
         return segments;
     }
 
-    // Running live stream: grab recent 30s windows
     const liveSegments = [];
     for (let i = 0; i < clipCount; i++) {
-        liveSegments.push({ start: i * clipDuration, end: (i + 1) * clipDuration });
+        liveSegments.push({ start: 0, end: clipDuration, isLiveCapture: true });
     }
     return liveSegments;
 }
 
-// Extract direct CDN stream URLs directly from info JSON (0 extra yt-dlp calls!)
-function extractDirectStreamUrlsFromInfo(info) {
+// Extract ONLY non-HLS direct byte-range HTTP URLs (so FFmpeg never loads huge m3u8 playlists into RAM!)
+function extractDirectByteRangeUrls(info) {
     const formats = Array.isArray(info.formats) ? info.formats : [];
     const httpHeaders = info.http_headers || {};
 
-    // 1. Best combined video+audio direct HTTP/MP4 URL (supports instant HTTP byte-range seek!)
+    const isDirectByteRange = (f) => {
+        if (!f || !f.url) return false;
+        const proto = String(f.protocol || '').toLowerCase();
+        const url = String(f.url).toLowerCase();
+        if (proto.includes('m3u8') || proto.includes('dash') || url.includes('.m3u8') || url.includes('manifest')) {
+            return false;
+        }
+        return proto.startsWith('http') || url.startsWith('http');
+    };
+
     const combined = formats
-        .filter((f) => f.url && f.vcodec !== 'none' && f.acodec !== 'none' && (!f.protocol || f.protocol.startsWith('http')))
+        .filter((f) => isDirectByteRange(f) && f.vcodec !== 'none' && f.acodec !== 'none')
         .sort((a, b) => {
             const hA = Number(a.height) || 0;
             const hB = Number(b.height) || 0;
-            const scoreA = hA <= 720 ? hA : 720 - (hA - 720) * 0.2;
-            const scoreB = hB <= 720 ? hB : 720 - (hB - 720) * 0.2;
+            const scoreA = hA <= 720 ? hA : 720 - (hA - 720) * 0.5;
+            const scoreB = hB <= 720 ? hB : 720 - (hB - 720) * 0.5;
             return scoreB - scoreA;
         });
 
@@ -441,19 +457,18 @@ function extractDirectStreamUrlsFromInfo(info) {
         return { videoUrl: combined[0].url, audioUrl: null, headers: combined[0].http_headers || httpHeaders };
     }
 
-    // 2. Separate video-only + audio-only direct HTTP URLs (both seek instantly via HTTP range!)
     const videoOnly = formats
-        .filter((f) => f.url && f.vcodec !== 'none' && f.acodec === 'none' && (!f.protocol || f.protocol.startsWith('http')))
+        .filter((f) => isDirectByteRange(f) && f.vcodec !== 'none' && f.acodec === 'none')
         .sort((a, b) => {
             const hA = Number(a.height) || 0;
             const hB = Number(b.height) || 0;
-            const scoreA = hA <= 720 ? hA : 720 - (hA - 720) * 0.2;
-            const scoreB = hB <= 720 ? hB : 720 - (hB - 720) * 0.2;
+            const scoreA = hA <= 720 ? hA : 720 - (hA - 720) * 0.5;
+            const scoreB = hB <= 720 ? hB : 720 - (hB - 720) * 0.5;
             return scoreB - scoreA;
         });
 
     const audioOnly = formats
-        .filter((f) => f.url && f.vcodec === 'none' && f.acodec !== 'none' && (!f.protocol || f.protocol.startsWith('http')))
+        .filter((f) => isDirectByteRange(f) && f.vcodec === 'none' && f.acodec !== 'none')
         .sort((a, b) => (Number(b.abr) || 0) - (Number(a.abr) || 0));
 
     if (videoOnly.length > 0 && audioOnly.length > 0) {
@@ -464,11 +479,30 @@ function extractDirectStreamUrlsFromInfo(info) {
         };
     }
 
-    // 3. Any fallback URL on info object
-    if (info.url) {
-        return { videoUrl: info.url, audioUrl: null, headers: httpHeaders };
-    }
+    return null;
+}
 
+// Extract HLS/Live stream URL for currently active YouTube Live Streams
+function extractLiveStreamUrl(info) {
+    const formats = Array.isArray(info.formats) ? info.formats : [];
+    const httpHeaders = info.http_headers || {};
+
+    const liveFormats = formats
+        .filter((f) => f && f.url && f.vcodec !== 'none')
+        .sort((a, b) => {
+            const hA = Number(a.height) || 0;
+            const hB = Number(b.height) || 0;
+            const scoreA = hA <= 480 ? hA + 200 : (hA <= 720 ? hA : 720 - (hA - 720));
+            const scoreB = hB <= 480 ? hB + 200 : (hB <= 720 ? hB : 720 - (hB - 720));
+            return scoreB - scoreA;
+        });
+
+    if (liveFormats.length > 0) {
+        return { videoUrl: liveFormats[0].url, headers: liveFormats[0].http_headers || httpHeaders };
+    }
+    if (info.url) {
+        return { videoUrl: info.url, headers: httpHeaders };
+    }
     return null;
 }
 
@@ -482,7 +516,7 @@ async function fetchStreamViaFallbackApi(youtubeUrl) {
             const resp = await fetch(ep, {
                 method: 'POST',
                 headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
-                body: JSON.stringify({ url: youtubeUrl, videoQuality: '720', filenameStyle: 'basic' })
+                body: JSON.stringify({ url: youtubeUrl, videoQuality: '480', filenameStyle: 'basic' })
             });
             if (!resp.ok) continue;
             const data = await resp.json();
@@ -495,7 +529,7 @@ async function fetchStreamViaFallbackApi(youtubeUrl) {
 async function processBackgroundClipperTask(task) {
     let cookieFilePath = null;
     try {
-        task.progressText = 'Scanning stream for top viral moments...';
+        task.progressText = 'Connecting to YouTube stream...';
 
         const baseYtArgs = [
             '--no-playlist',
@@ -530,19 +564,15 @@ async function processBackgroundClipperTask(task) {
         }
 
         task.videoTitle = info.title || 'YouTube Stream';
+        const isLive = Boolean(info.is_live);
         const segments = selectViralHighlightSegments(info, task.clipDuration, task.clipCount);
         task.totalExpected = segments.length;
 
-        let streamSource = extractDirectStreamUrlsFromInfo(info);
-        if (!streamSource) {
-            streamSource = await fetchStreamViaFallbackApi(task.youtubeUrl);
+        let directSource = !isLive ? extractDirectByteRangeUrls(info) : null;
+        if (!directSource && !isLive) {
+            directSource = await fetchStreamViaFallbackApi(task.youtubeUrl);
         }
-        if (!streamSource || !streamSource.videoUrl) {
-            throw new Error('Could not resolve direct video stream URL. Try updating YouTube Cookies.');
-        }
-
-        const ua = streamSource.headers?.['User-Agent'] || 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
-        const referer = streamSource.headers?.['Referer'] || 'https://www.youtube.com/';
+        const liveSource = isLive ? extractLiveStreamUrl(info) : null;
 
         for (let i = 0; i < segments.length; i++) {
             const seg = segments[i];
@@ -550,7 +580,9 @@ async function processBackgroundClipperTask(task) {
             const mins = Math.floor(seg.start / 60);
             const secs = String(seg.start % 60).padStart(2, '0');
 
-            task.progressText = `Fast-Cutting Clip ${i + 1}/${segments.length} (from ${mins}:${secs})...`;
+            task.progressText = isLive
+                ? `Recording Live Clip ${i + 1}/${segments.length} (${durSec}s)...`
+                : `Fast-Cutting Clip ${i + 1}/${segments.length} (from ${mins}:${secs})...`;
 
             const clipId = `clip_${Date.now()}_${i + 1}_${Math.random().toString(36).slice(2, 6)}`;
             const finalClipFilename = `${clipId}.mp4`;
@@ -558,21 +590,24 @@ async function processBackgroundClipperTask(task) {
             const tempRawPath = path.join(clipsDir, `raw_${clipId}.mp4`);
 
             try {
-                // Step 1: Grab ONLY the 30s chunk to disk using stream copy (~5MB, uses <20MB RAM!)
-                const grabArgs = [
-                    '-y',
-                    '-reconnect', '1',
-                    '-reconnect_streamed', '1',
-                    '-reconnect_delay_max', '3',
-                    '-user_agent', ua,
-                    '-referer', referer,
-                    '-ss', String(seg.start),
-                    '-t', String(durSec),
-                    '-i', streamSource.videoUrl
-                ];
-
-                if (streamSource.audioUrl) {
-                    grabArgs.push(
+                if (isLive && liveSource) {
+                    const ua = liveSource.headers?.['User-Agent'] || 'Mozilla/5.0';
+                    const referer = liveSource.headers?.['Referer'] || 'https://www.youtube.com/';
+                    await runFfmpeg([
+                        '-y',
+                        '-user_agent', ua,
+                        '-referer', referer,
+                        '-live_start_index', '-2',
+                        '-i', liveSource.videoUrl,
+                        '-t', String(durSec),
+                        '-c', 'copy',
+                        tempRawPath
+                    ], (durSec + 45) * 1000);
+                } else if (directSource && directSource.videoUrl) {
+                    const ua = directSource.headers?.['User-Agent'] || 'Mozilla/5.0';
+                    const referer = directSource.headers?.['Referer'] || 'https://www.youtube.com/';
+                    const grabArgs = [
+                        '-y',
                         '-reconnect', '1',
                         '-reconnect_streamed', '1',
                         '-reconnect_delay_max', '3',
@@ -580,30 +615,46 @@ async function processBackgroundClipperTask(task) {
                         '-referer', referer,
                         '-ss', String(seg.start),
                         '-t', String(durSec),
-                        '-i', streamSource.audioUrl,
-                        '-map', '0:v:0',
-                        '-map', '1:a:0',
-                        '-c:v', 'copy',
-                        '-c:a', 'aac',
-                        '-b:a', '96k',
-                        '-shortest',
-                        tempRawPath
-                    );
+                        '-i', directSource.videoUrl
+                    ];
+
+                    if (directSource.audioUrl) {
+                        grabArgs.push(
+                            '-reconnect', '1',
+                            '-reconnect_streamed', '1',
+                            '-reconnect_delay_max', '3',
+                            '-user_agent', ua,
+                            '-referer', referer,
+                            '-ss', String(seg.start),
+                            '-t', String(durSec),
+                            '-i', directSource.audioUrl,
+                            '-map', '0:v:0',
+                            '-map', '1:a:0',
+                            '-c:v', 'copy',
+                            '-c:a', 'aac',
+                            '-b:a', '96k',
+                            '-shortest',
+                            tempRawPath
+                        );
+                    } else {
+                        grabArgs.push('-c', 'copy', tempRawPath);
+                    }
+                    await runFfmpeg(grabArgs, 90000);
                 } else {
-                    grabArgs.push(
-                        '-c', 'copy',
-                        tempRawPath
-                    );
+                    await runYtDlp(task.youtubeUrl, [
+                        ...baseYtArgs,
+                        '-f', 'best[height<=480]/best[height<=720]/best',
+                        '--download-sections', `*${seg.start}-${seg.end}`,
+                        '-o', tempRawPath
+                    ]);
                 }
 
-                await runFfmpeg(grabArgs, 90000);
-
-                // Step 2: Render local 30s chunk into 9:16 using single-thread low-RAM mode (<90MB RAM!)
+                // Render local 30s chunk into 9:16 using single-thread low-RAM mode (<80MB RAM!)
                 const vfFilter = task.layoutStyle === 'crop'
                     ? 'scale=720:1280:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=720:1280,fps=30,setsar=1'
                     : 'split[bg][fg];[bg]scale=90:160:force_original_aspect_ratio=increase:flags=fast_bilinear,crop=90:160,boxblur=4:1,scale=720:1280:flags=fast_bilinear[bgb];[fg]scale=720:-2:flags=fast_bilinear[fgb];[bgb][fgb]overlay=(W-w)/2:(H-h)/2,fps=30,setsar=1';
 
-                const renderArgs = [
+                await runFfmpeg([
                     '-y',
                     '-i', tempRawPath,
                     '-vf', vfFilter,
@@ -617,16 +668,15 @@ async function processBackgroundClipperTask(task) {
                     '-b:a', '96k',
                     '-movflags', '+faststart',
                     finalClipPath
-                ];
-
-                await runFfmpeg(renderArgs, 90000);
+                ], 90000);
             } finally {
                 safeUnlink(tempRawPath);
             }
 
             const stat = fs.statSync(finalClipPath);
             const publicUrl = `${task.serverBaseUrl}/clips/${finalClipFilename}`;
-            const clipTitle = `${task.videoTitle.slice(0, 30)} • ${mins}:${secs}`;
+            const labelTime = isLive ? `LIVE #${i + 1}` : `${mins}:${secs}`;
+            const clipTitle = `${task.videoTitle.slice(0, 28)} • ${labelTime}`;
 
             const clipRecord = {
                 clipId,
@@ -779,5 +829,5 @@ app.delete('/api/saved-clips/:clipId', (req, res) => {
 });
 
 app.listen(PORT, () => {
-    console.log(`InstaFlow V2.8 Server running on http://localhost:${PORT}`);
+    console.log(`InstaFlow V3.0 Server running on http://localhost:${PORT}`);
 });
