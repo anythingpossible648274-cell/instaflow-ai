@@ -1,4 +1,4 @@
-// server.js - 100% Bulletproof Official Instagram Graph API Reel Auto-Poster
+// server.js - Zero-Disk-Leak Cloud Queue + Official Instagram Graph API Auto-Poster
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
@@ -15,9 +15,15 @@ app.get('/', (req, res) => {
     res.sendFile(path.join(__dirname, 'insta_auto_poster.html'));
 });
 
-// Ensure uploads directory exists and serve public video URLs so Meta Graph API can fetch them
+// Ensure uploads directory exists and wipe any leftover files on startup
 const uploadDir = path.join(__dirname, 'uploads');
-if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir);
+if (!fs.existsSync(uploadDir)) {
+    fs.mkdirSync(uploadDir);
+} else {
+    for (const file of fs.readdirSync(uploadDir)) {
+        try { fs.unlinkSync(path.join(uploadDir, file)); } catch {}
+    }
+}
 app.use('/uploads', express.static(uploadDir));
 
 const storage = multer.diskStorage({
@@ -30,7 +36,35 @@ const storage = multer.diskStorage({
 
 const upload = multer({ storage, limits: { fileSize: 150 * 1024 * 1024 } });
 
-// Helper: Ultra-Fast Direct Binary Upload + Poll (10-15s per Reel)
+// In-Memory Cloud Job Queue
+const cloudJobs = new Map();
+let activeWorkers = 0;
+const MAX_CONCURRENT_WORKERS = 2;
+
+function safeDeleteFile(filePath) {
+    if (filePath && fs.existsSync(filePath)) {
+        try {
+            fs.unlinkSync(filePath);
+            console.log(`🧹 Cleaned up file from Render storage: ${path.basename(filePath)}`);
+        } catch (err) {
+            console.warn('Cleanup warning:', err.message);
+        }
+    }
+}
+
+// Auto-Cleanup Sweeper: Delete any failed/orphaned files older than 15 minutes so Render disk never fills up
+setInterval(() => {
+    const now = Date.now();
+    const MAX_AGE_MS = 15 * 60 * 1000;
+    for (const [id, job] of cloudJobs.entries()) {
+        if (job.status !== 'queued' && job.status !== 'posting' && (now - job.createdAt > MAX_AGE_MS)) {
+            safeDeleteFile(job.tempFilePath);
+            cloudJobs.delete(id);
+        }
+    }
+}, 5 * 60 * 1000);
+
+// Helper: Ultra-Fast Direct Binary Upload + Poll
 async function publishReelTurbo({ cleanId, cleanToken, tempFilePath, publicVideoUrl, caption }) {
     let lastError = null;
     const fileBuffer = fs.readFileSync(tempFilePath);
@@ -38,7 +72,7 @@ async function publishReelTurbo({ cleanId, cleanToken, tempFilePath, publicVideo
 
     for (let tryNum = 1; tryNum <= 3; tryNum++) {
         try {
-            // Step 1: Initialize Resumable Direct Upload Session on Meta (Zero URL fetch delay!)
+            // Step 1: Initialize Resumable Direct Upload Session on Meta
             const initParams = new URLSearchParams({
                 media_type: 'REELS',
                 upload_type: 'resumable',
@@ -61,7 +95,6 @@ async function publishReelTurbo({ cleanId, cleanToken, tempFilePath, publicVideo
             const uploadUri = initData.uri;
 
             if (initResp.ok && creationId && uploadUri) {
-                // Direct binary push straight to Meta's high-speed ingestion server
                 const binResp = await fetch(uploadUri, {
                     method: 'POST',
                     headers: {
@@ -73,11 +106,10 @@ async function publishReelTurbo({ cleanId, cleanToken, tempFilePath, publicVideo
                     body: fileBuffer
                 });
                 const binData = await binResp.json();
-                if (!binResp.ok || (binData.success === false)) {
+                if (!binResp.ok || binData.success === false) {
                     throw new Error(binData.message || 'Direct binary upload to Meta failed.');
                 }
             } else {
-                // Fallback to standard video_url if resumable isn't enabled on token
                 const createParams = new URLSearchParams({
                     media_type: 'REELS',
                     video_url: publicVideoUrl,
@@ -146,7 +178,7 @@ async function publishReelTurbo({ cleanId, cleanToken, tempFilePath, publicVideo
             return pubData.id;
         } catch (err) {
             lastError = err;
-            console.warn(`Turbo attempt ${tryNum}/3 failed:`, err.message);
+            console.warn(`Cloud worker attempt ${tryNum}/3 failed:`, err.message);
             if (tryNum < 3) {
                 await new Promise((r) => setTimeout(r, 2000));
             }
@@ -154,6 +186,42 @@ async function publishReelTurbo({ cleanId, cleanToken, tempFilePath, publicVideo
     }
 
     throw lastError;
+}
+
+// Background Cloud Worker Loop
+function pumpCloudQueue() {
+    while (activeWorkers < MAX_CONCURRENT_WORKERS) {
+        const nextJob = Array.from(cloudJobs.values()).find((j) => j.status === 'queued');
+        if (!nextJob) break;
+
+        nextJob.status = 'posting';
+        activeWorkers++;
+
+        (async () => {
+            try {
+                const mediaId = await publishReelTurbo({
+                    cleanId: nextJob.igUserId,
+                    cleanToken: nextJob.accessToken,
+                    tempFilePath: nextJob.tempFilePath,
+                    publicVideoUrl: nextJob.publicVideoUrl,
+                    caption: nextJob.caption
+                });
+                nextJob.status = 'done';
+                nextJob.mediaId = mediaId;
+                nextJob.errorMsg = '';
+            } catch (err) {
+                nextJob.status = 'error';
+                nextJob.errorMsg = err.message || 'Publish failed';
+            } finally {
+                // Immediately delete video file from Render disk once published!
+                if (nextJob.status === 'done') {
+                    safeDeleteFile(nextJob.tempFilePath);
+                }
+                activeWorkers--;
+                setTimeout(pumpCloudQueue, 1500);
+            }
+        })();
+    }
 }
 
 // ENDPOINT 1: Verify Official Instagram Graph API Account ID & Token
@@ -186,52 +254,99 @@ app.post('/api/ig-verify-token', async (req, res) => {
     }
 });
 
-// ENDPOINT 2: Publish Reel via Official Instagram Graph API
-app.post('/api/publish-instagram', upload.single('video'), async (req, res) => {
+// ENDPOINT 2: Fast-Store Video in Cloud Queue (Returns immediately once stored!)
+app.post('/api/enqueue-reel', upload.single('video'), (req, res) => {
     const tempFilePath = req.file ? req.file.path : null;
-    const { caption, igUserId, accessToken, serverBaseUrl } = req.body;
+    const { caption, igUserId, accessToken, serverBaseUrl, originalName, fileSize } = req.body;
 
-    try {
-        if (!tempFilePath || !fs.existsSync(tempFilePath)) {
-            return res.status(400).json({ error: 'Video file missing on server.' });
-        }
-        if (!igUserId || !accessToken) {
-            return res.status(401).json({ error: 'Missing Instagram Account ID or Access Token.' });
-        }
-
-        const cleanId = igUserId.trim();
-        const cleanToken = accessToken.trim();
-        const baseUrl = (serverBaseUrl || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
-        const publicVideoUrl = `${baseUrl}/uploads/${path.basename(tempFilePath)}`;
-
-        const mediaId = await publishReelTurbo({
-            cleanId,
-            cleanToken,
-            tempFilePath,
-            publicVideoUrl,
-            caption
-        });
-
-        if (fs.existsSync(tempFilePath)) fs.unlinkSync(tempFilePath);
-
-        res.json({
-            success: true,
-            mediaId,
-            message: 'Reel published live via Official Instagram Graph API!'
-        });
-
-    } catch (error) {
-        console.error('Official Graph API Publish Error:', error);
-        if (tempFilePath && fs.existsSync(tempFilePath)) {
-            try { fs.unlinkSync(tempFilePath); } catch {}
-        }
-        res.status(500).json({
-            error: error.message || 'Failed to publish Reel.'
-        });
+    if (!tempFilePath || !fs.existsSync(tempFilePath)) {
+        return res.status(400).json({ error: 'Video transfer failed.' });
     }
+    if (!igUserId || !accessToken) {
+        safeDeleteFile(tempFilePath);
+        return res.status(401).json({ error: 'Missing Instagram Account ID or Access Token.' });
+    }
+
+    const baseUrl = (serverBaseUrl || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+    const publicVideoUrl = `${baseUrl}/uploads/${path.basename(tempFilePath)}`;
+    const jobId = `job_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+    const job = {
+        jobId,
+        igUserId: igUserId.trim(),
+        accessToken: accessToken.trim(),
+        tempFilePath,
+        publicVideoUrl,
+        caption: caption || '',
+        originalName: originalName || req.file.originalname || 'video.mp4',
+        fileSize: Number(fileSize || req.file.size || 0),
+        status: 'queued',
+        errorMsg: '',
+        mediaId: null,
+        createdAt: Date.now()
+    };
+
+    cloudJobs.set(jobId, job);
+    pumpCloudQueue();
+
+    res.json({
+        success: true,
+        job: {
+            jobId: job.jobId,
+            originalName: job.originalName,
+            fileSize: job.fileSize,
+            caption: job.caption,
+            status: job.status,
+            errorMsg: job.errorMsg
+        }
+    });
+});
+
+// ENDPOINT 3: Poll Live Status of All Cloud Jobs for an Account
+app.get('/api/cloud-jobs', (req, res) => {
+    const igUserId = (req.query.igUserId || '').trim();
+    const list = Array.from(cloudJobs.values())
+        .filter((j) => !igUserId || j.igUserId === igUserId)
+        .sort((a, b) => a.createdAt - b.createdAt)
+        .map((j) => ({
+            jobId: j.jobId,
+            originalName: j.originalName,
+            fileSize: j.fileSize,
+            caption: j.caption,
+            status: j.status,
+            errorMsg: j.errorMsg
+        }));
+
+    res.json({ jobs: list });
+});
+
+// ENDPOINT 4: Retry a Failed Cloud Job Directly on Server (No re-upload from phone!)
+app.post('/api/retry-job/:jobId', (req, res) => {
+    const job = cloudJobs.get(req.params.jobId);
+    if (!job) return res.status(404).json({ error: 'Job not found on server.' });
+    if (!fs.existsSync(job.tempFilePath)) {
+        return res.status(410).json({ error: 'Video file auto-cleaned after 15 mins. Please re-select.' });
+    }
+
+    job.status = 'queued';
+    job.errorMsg = '';
+    pumpCloudQueue();
+    res.json({ success: true });
+});
+
+// ENDPOINT 5: Clear Completed/Failed Jobs from Cloud List & Wipe Files
+app.post('/api/clear-jobs', (req, res) => {
+    const igUserId = (req.body.igUserId || '').trim();
+    for (const [id, job] of cloudJobs.entries()) {
+        if ((!igUserId || job.igUserId === igUserId) && (job.status === 'done' || job.status === 'error')) {
+            safeDeleteFile(job.tempFilePath);
+            cloudJobs.delete(id);
+        }
+    }
+    res.json({ success: true });
 });
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
-    console.log(`🚀 InstaFlow Official Graph API Backend running on http://localhost:${PORT}`);
+    console.log(`🚀 InstaFlow Zero-Leak Cloud Queue running on http://localhost:${PORT}`);
 });
