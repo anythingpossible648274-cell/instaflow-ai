@@ -30,12 +30,22 @@ async function saveSession(data) {
 
 async function restoreSession(username) {
     ig.state.generateDevice(username);
+    applyModernAppVersion();
     if (fs.existsSync(SESSION_FILE)) {
         const saved = JSON.parse(fs.readFileSync(SESSION_FILE, 'utf8'));
         await ig.state.deserialize(saved);
+        applyModernAppVersion();
         return true;
     }
     return false;
+}
+
+// Update hardcoded 2020 app version to modern 2026 Instagram Android app headers
+function applyModernAppVersion() {
+    ig.state.constants.APP_VERSION = '360.0.0.48.112';
+    ig.state.constants.APP_VERSION_CODE = '671982411';
+    ig.state.constants.BLOKS_VERSION_ID = '5f56efad68e1edec7801f630b5c122704ec5378adbee6609a448f105f34a9c73';
+    ig.state.deviceString = '34/14; 420dpi; 1080x2400; Samsung; SM-S918B; dm3q; qcom';
 }
 
 // ENDPOINT 0: One-Time Instagram Login with Username & Password
@@ -48,6 +58,7 @@ app.post('/api/ig-login', async (req, res) => {
     try {
         const cleanUser = username.replace('@', '').trim();
         ig.state.generateDevice(cleanUser);
+        applyModernAppVersion();
 
         // Bypass deprecated Instagram endpoints that cause 404 errors
         ig.qe.syncLoginExperiments = async () => ({});
