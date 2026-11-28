@@ -91,11 +91,11 @@ app.post('/api/ig-login', async (req, res) => {
         const { context } = await launchRealChrome(false);
         const page = await context.newPage();
 
-        await page.goto('https://www.instagram.com/accounts/login/', {
+        await page.goto('https://www.instagram.com/', {
             waitUntil: 'domcontentloaded',
             timeout: 45000
         });
-        await page.waitForTimeout(3000);
+        await page.waitForTimeout(3500);
 
         // Dismiss cookie banner if present
         const allowCookiesBtn = page.locator('button:has-text("Allow all cookies"), button:has-text("Accept")').first();
@@ -104,19 +104,26 @@ app.post('/api/ig-login', async (req, res) => {
             await page.waitForTimeout(1000);
         }
 
-        // Handle splash screen if Instagram shows a "Log in" button before inputs
-        const userInput = page.locator('input[name="username"], input[name="email"], input[aria-label*="username" i], input[aria-label*="Phone number" i], input[type="text"]').first();
+        // Find username & password inputs (Instagram often omits type="text" on the first input)
+        let userInput = page.locator('input[name="username"], input[name="email"], input[aria-label*="username" i], input[aria-label*="Phone number" i], form input:not([type="password"]):not([type="hidden"])').first();
+
         if (!(await userInput.isVisible().catch(() => false))) {
             const splashLoginBtn = page.locator('button:has-text("Log in"), a:has-text("Log in"), div[role="button"]:has-text("Log in")').first();
             if (await splashLoginBtn.isVisible().catch(() => false)) {
                 await splashLoginBtn.click().catch(() => {});
-                await page.waitForTimeout(2000);
+                await page.waitForTimeout(2500);
             }
         }
 
         const passInput = page.locator('input[name="password"], input[name="pass"], input[type="password"]').first();
 
-        await userInput.waitFor({ state: 'visible', timeout: 25000 });
+        const hasUserBox = await userInput.isVisible().catch(() => false);
+        if (!hasUserBox) {
+            const pageTitle = await page.title().catch(() => 'Unknown');
+            const snippet = (await page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 140);
+            throw new Error(`Instagram did not show login box (Title: "${pageTitle}", URL: ${page.url()}, Text: "${snippet}")`);
+        }
+
         await userInput.click();
         await userInput.fill(cleanUser);
         await page.waitForTimeout(400);
