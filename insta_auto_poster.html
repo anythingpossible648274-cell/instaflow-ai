@@ -50,7 +50,7 @@
             </div>
         </header>
 
-        <!-- MODE SWITCHER BAR (Shown after login) -->
+        <!-- MODE SWITCHER BAR -->
         <div id="modeTabsBar" class="hidden px-4 pt-2.5 pb-1 bg-white border-b border-gray-100">
             <div class="grid grid-cols-2 gap-1.5 bg-gray-100 p-1 rounded-xl">
                 <button id="tabUploaderBtn" onclick="switchMode('uploader')" class="py-1.5 px-2 rounded-lg text-xs font-bold bg-white text-gray-900 shadow-sm transition flex items-center justify-center gap-1.5">
@@ -177,18 +177,18 @@
             </div>
 
             <!-- SCREEN 2B: GTA 6 YOUTUBE STREAM CLIPPER STUDIO -->
-            <div id="clipperScreen" class="hidden flex-1 flex flex-col space-y-3">
-                <div class="bg-gradient-to-r from-purple-900 via-fuchsia-900 to-pink-900 text-white p-3.5 rounded-2xl shadow-sm">
+            <div id="clipperScreen" class="hidden flex-1 flex flex-col space-y-2.5">
+                <div class="bg-gradient-to-r from-purple-900 via-fuchsia-900 to-pink-900 text-white p-3 rounded-2xl shadow-sm">
                     <div class="flex items-center justify-between">
                         <span class="text-xs font-bold uppercase tracking-wider text-purple-200 flex items-center gap-1.5">
                             <i class="fas fa-gamepad"></i> GTA 6 Stream Clipper
                         </span>
                         <span class="text-[10px] bg-white/15 px-2 py-0.5 rounded-full font-semibold">9:16 Vertical AI</span>
                     </div>
-                    <p class="text-[11px] text-purple-100 mt-1">Paste any YouTube Live (running or ended) / gameplay link. Cuts viral moments & saves to cloud!</p>
+                    <p class="text-[11px] text-purple-100 mt-0.5">Paste any YouTube Live / gameplay URL. Cuts viral moments & saves to cloud!</p>
                 </div>
 
-                <div class="space-y-2.5 bg-gray-50 p-3 rounded-2xl border border-gray-200">
+                <div class="space-y-2 bg-gray-50 p-3 rounded-2xl border border-gray-200">
                     <div>
                         <label class="text-[10px] font-bold text-gray-600 uppercase">YouTube Live / Video URL</label>
                         <div class="relative mt-1">
@@ -225,7 +225,7 @@
                         </div>
                     </div>
 
-                    <label class="flex items-center justify-between bg-white p-2.5 rounded-xl border border-gray-200 cursor-pointer">
+                    <label class="flex items-center justify-between bg-white p-2 rounded-xl border border-gray-200 cursor-pointer">
                         <div class="flex items-center gap-2">
                             <i class="fab fa-instagram text-pink-600 text-sm"></i>
                             <div>
@@ -235,14 +235,23 @@
                         </div>
                         <input type="checkbox" id="autoPostClipsToggle" checked class="w-4 h-4 accent-pink-600">
                     </label>
+
+                    <details class="bg-white rounded-xl border border-gray-200 p-2">
+                        <summary class="text-[10px] font-bold text-gray-600 uppercase cursor-pointer select-none flex items-center justify-between">
+                            <span><i class="fas fa-cookie-bite text-amber-500 mr-1"></i> YouTube Cookies (If Bot Check Appears)</span>
+                            <span class="text-purple-600">Optional</span>
+                        </summary>
+                        <textarea id="ytCookiesInput" rows="2" placeholder="Paste Netscape cookies.txt content here only if YouTube asks to sign in..."
+                            class="w-full mt-1.5 p-2 bg-gray-50 border border-gray-200 rounded-lg text-[10px] font-mono text-gray-700 focus:outline-none focus:border-purple-500 resize-none"></textarea>
+                    </details>
                 </div>
 
                 <!-- Active Clipper Status & Generated Clips List -->
                 <div id="clipperResultsBox" class="hidden flex-1 flex flex-col space-y-2 overflow-hidden">
                     <div id="clipperStatusPill" class="bg-purple-50 border border-purple-200 rounded-xl p-2.5 flex items-center gap-2 text-xs text-purple-900">
-                        <i id="clipperStatusIcon" class="fas fa-spinner fa-spin text-purple-600"></i>
+                        <i id="clipperStatusIcon" class="fas fa-spinner fa-spin text-purple-600 shrink-0"></i>
                         <div class="min-w-0 flex-1">
-                            <p id="clipperProgressTitle" class="font-bold truncate">Extracting viral moments...</p>
+                            <p id="clipperProgressTitle" class="font-bold break-words">Extracting viral moments...</p>
                             <p id="clipperVideoName" class="text-[10px] text-purple-700 truncate"></p>
                         </div>
                     </div>
@@ -278,6 +287,11 @@
             const urlInput = document.getElementById('backendUrlInput');
             if (urlInput && !urlInput.value) {
                 urlInput.value = window.location.origin.startsWith('http') ? window.location.origin : 'http://localhost:3000';
+            }
+
+            const savedYtCookies = localStorage.getItem('instaflow_yt_cookies');
+            if (savedYtCookies) {
+                document.getElementById('ytCookiesInput').value = savedYtCookies;
             }
 
             const storedUser = localStorage.getItem('instaflow_api_user');
@@ -405,10 +419,6 @@
             document.getElementById('clipperScreen').classList.add('hidden');
             document.getElementById('loginScreen').classList.remove('hidden');
         }
-
-        // =====================================================================
-        // V1 CLOUD UPLOADER LOGIC
-        // =====================================================================
 
         function startCloudSyncLoop() {
             if (pollTimer) clearInterval(pollTimer);
@@ -694,7 +704,7 @@
         }
 
         // =====================================================================
-        // V2 GTA 6 YOUTUBE STREAM CLIPPER LOGIC
+        // V2.1 GTA 6 YOUTUBE STREAM CLIPPER LOGIC
         // =====================================================================
 
         async function startYoutubeClipping() {
@@ -704,12 +714,17 @@
             const clipCount = Number(document.getElementById('clipCountSelect').value);
             const layoutStyle = document.getElementById('clipLayoutSelect').value;
             const autoPostToIg = document.getElementById('autoPostClipsToggle').checked;
+            const ytCookies = document.getElementById('ytCookiesInput').value.trim();
             const fixedCaption = document.getElementById('fixedCaptionInput').value.trim();
             const backendUrl = document.getElementById('backendUrlInput').value.trim();
 
             if (!youtubeUrl) {
                 showToast("Please paste a YouTube Live or Video URL first!", true);
                 return;
+            }
+
+            if (ytCookies) {
+                localStorage.setItem('instaflow_yt_cookies', ytCookies);
             }
 
             const btn = document.getElementById('startClipperBtn');
@@ -726,6 +741,7 @@
                         clipCount,
                         layoutStyle,
                         autoPostToIg,
+                        ytCookies,
                         igUserId: savedIgUserId,
                         accessToken: savedAccessToken,
                         caption: fixedCaption,
@@ -767,13 +783,13 @@
                 nameEl.innerText = task.videoTitle || '';
 
                 if (task.status === 'processing') {
-                    iconEl.className = 'fas fa-spinner fa-spin text-purple-600';
+                    iconEl.className = 'fas fa-spinner fa-spin text-purple-600 shrink-0';
                 } else if (task.status === 'done') {
-                    iconEl.className = 'fas fa-check-circle text-emerald-600';
+                    iconEl.className = 'fas fa-check-circle text-emerald-600 shrink-0';
                     btn.disabled = false;
                     btn.innerHTML = `<i class="fas fa-magic"></i> <span>Extract More Clips</span>`;
                 } else if (task.status === 'error') {
-                    iconEl.className = 'fas fa-exclamation-triangle text-red-600';
+                    iconEl.className = 'fas fa-exclamation-triangle text-red-600 shrink-0';
                     titleEl.innerText = task.errorMsg || 'Failed to extract clips';
                     btn.disabled = false;
                     btn.innerHTML = `<i class="fas fa-magic"></i> <span>Retry Clipping</span>`;
