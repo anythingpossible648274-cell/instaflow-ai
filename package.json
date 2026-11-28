@@ -1,17 +1,15 @@
 {
 "name": "instaflow-ai",
 "version": "1.0.0",
-"description": "Instagram Auto-Caption and Video Uploader Website",
+"description": "Official Instagram Graph API Auto-Reel Poster",
 "main": "server.js",
 "scripts": {
-"postinstall": "PLAYWRIGHT_BROWSERS_PATH=0 npx playwright install chromium",
-"start": "PLAYWRIGHT_BROWSERS_PATH=0 npx playwright install chromium && PLAYWRIGHT_BROWSERS_PATH=0 node server.js"
+"start": "node server.js"
 },
 "dependencies": {
 "cors": "^2.8.5",
 "dotenv": "^16.4.5",
 "express": "^4.18.2",
-"multer": "^1.4.5-lts.1",
-"playwright": "^1.49.0"
+"multer": "^1.4.5-lts.1"
 }
 }
