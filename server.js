@@ -147,8 +147,34 @@ app.post('/api/ig-login', async (req, res) => {
         }
 
         if (loginData.message === 'checkpoint_required' || loginData.checkpoint_url) {
-            return res.status(401).json({
-                error: 'Instagram sent a security alert! Open your Instagram app on your phone, tap "This Was Me", and click Login again.'
+            const cpUrl = loginData.checkpoint_url.startsWith('http')
+                ? loginData.checkpoint_url
+                : `https://www.instagram.com${loginData.checkpoint_url}`;
+
+            // Trigger Instagram to send the 6-digit code via Email/SMS
+            try {
+                await fetch(cpUrl, {
+                    method: 'POST',
+                    headers: {
+                        'User-Agent': WEB_USER_AGENT,
+                        'X-IG-App-ID': IG_WEB_APP_ID,
+                        'X-CSRFToken': csrfToken,
+                        'X-Requested-With': 'XMLHttpRequest',
+                        'Content-Type': 'application/x-www-form-urlencoded',
+                        'Cookie': cookieHeaderFromJar(cookies),
+                        'Referer': cpUrl
+                    },
+                    body: new URLSearchParams({ choice: '1' }).toString()
+                });
+            } catch (e) {}
+
+            return res.json({
+                checkpointRequired: true,
+                checkpointUrl: cpUrl,
+                cookies,
+                csrfToken,
+                username: cleanUser,
+                message: 'Instagram sent a 6-digit code to your Email/SMS! Enter it below.'
             });
         }
 
@@ -169,6 +195,42 @@ app.post('/api/ig-login', async (req, res) => {
     } catch (error) {
         console.error('IG Web Login Error:', error);
         res.status(500).json({ error: error.message || 'Instagram login failed.' });
+    }
+});
+
+// ENDPOINT 0.5: Verify 6-Digit Checkpoint Code
+app.post('/api/verify-checkpoint', async (req, res) => {
+    const { checkpointUrl, code, cookies, csrfToken, username } = req.body;
+    try {
+        const verifyRes = await fetch(checkpointUrl, {
+            method: 'POST',
+            headers: {
+                'User-Agent': WEB_USER_AGENT,
+                'X-IG-App-ID': IG_WEB_APP_ID,
+                'X-CSRFToken': csrfToken,
+                'X-Requested-With': 'XMLHttpRequest',
+                'Content-Type': 'application/x-www-form-urlencoded',
+                'Cookie': cookieHeaderFromJar(cookies || {}),
+                'Referer': checkpointUrl
+            },
+            body: new URLSearchParams({ security_code: code.trim() }).toString()
+        });
+
+        const updatedCookies = mergeCookies(cookies || {}, verifyRes.headers.getSetCookie ? verifyRes.headers.getSetCookie() : []);
+        const data = await verifyRes.json();
+
+        if (data.status === 'ok' || updatedCookies.sessionid) {
+            saveWebSession({
+                username,
+                userId: updatedCookies.ds_user_id || '',
+                cookies: updatedCookies
+            });
+            return res.json({ success: true, username });
+        }
+
+        return res.status(401).json({ error: data.message || 'Invalid security code. Please try again.' });
+    } catch (err) {
+        res.status(500).json({ error: err.message || 'Checkpoint verification failed.' });
     }
 });
 
