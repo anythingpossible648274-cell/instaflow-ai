@@ -1,0 +1,600 @@
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>InstaFlow AI - Auto Video & Caption Poster</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+        .ig-gradient {
+            background: linear-gradient(45deg, #f09433 0%, #e6683c 25%, #dc2743 50%, #cc2366 75%, #bc1888 100%);
+        }
+        .ig-text-gradient {
+            background: linear-gradient(45deg, #f09433, #dc2743, #bc1888);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        ::-webkit-scrollbar {
+            width: 4px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen p-4">
+
+    <!-- Mobile Phone Container -->
+    <div class="w-full max-w-[400px] bg-white rounded-[40px] shadow-2xl overflow-hidden border-[8px] border-gray-900 relative h-[780px] flex flex-col">
+        
+        <!-- Top Notch / Status Bar -->
+        <div class="bg-white px-6 pt-3 pb-2 flex justify-between items-center text-xs font-semibold text-gray-800 border-b border-gray-100">
+            <span>9:41</span>
+            <div class="w-24 h-4 bg-gray-900 rounded-full"></div>
+            <div class="flex gap-1.5 items-center">
+                <i class="fas fa-signal"></i>
+                <i class="fas fa-wifi"></i>
+                <i class="fas fa-battery-full"></i>
+            </div>
+        </div>
+
+        <!-- App Header -->
+        <header class="px-5 py-4 flex items-center justify-between border-b border-gray-100 bg-white z-10">
+            <div class="flex items-center gap-2">
+                <div class="w-8 h-8 rounded-xl ig-gradient flex items-center justify-center text-white shadow-sm">
+                    <i class="fab fa-instagram text-lg"></i>
+                </div>
+                <span class="font-bold text-lg tracking-tight text-gray-900">InstaFlow <span class="ig-text-gradient">AI</span></span>
+            </div>
+            <div class="flex items-center gap-2">
+                <button onclick="toggleMode()" id="modeToggleBtn" class="text-[10px] font-bold uppercase px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200 transition">
+                    Demo Mode
+                </button>
+                <div id="userBadge" class="hidden items-center gap-2 bg-gray-100 px-3 py-1.5 rounded-full">
+                    <div class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></div>
+                    <span id="loggedUsername" class="text-xs font-semibold text-gray-700">@creator</span>
+                    <button onclick="logout()" class="text-gray-400 hover:text-red-500 ml-1" title="Disconnect">
+                        <i class="fas fa-sign-out-alt text-xs"></i>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Inline Toast Notification Banner -->
+        <div id="toastBanner" class="hidden mx-5 mt-3 p-3 rounded-xl text-xs font-medium flex items-center justify-between shadow-sm transition-all">
+            <span id="toastMessage">Message here</span>
+            <button onclick="hideToast()" class="ml-2 opacity-70 hover:opacity-100"><i class="fas fa-times"></i></button>
+        </div>
+
+        <!-- Main Content Area -->
+        <main class="flex-1 overflow-y-auto p-5 flex flex-col">
+            
+            <!-- SCREEN 1: INSTAGRAM LOGIN -->
+            <div id="loginScreen" class="flex-1 flex flex-col justify-center items-center text-center space-y-5 my-auto">
+                <div class="w-16 h-16 rounded-3xl ig-gradient flex items-center justify-center text-white shadow-lg">
+                    <i class="fas fa-wand-magic-sparkles text-2xl"></i>
+                </div>
+                <div>
+                    <h1 class="text-xl font-bold text-gray-900">Auto-Post Reels with AI</h1>
+                    <p class="text-xs text-gray-500 mt-1 px-4">Upload multiple videos from your phone. AI watches them, writes captions, and posts one-by-one.</p>
+                </div>
+
+                <!-- One-Time Login Box -->
+                <div class="w-full bg-gray-50 p-4 rounded-2xl border border-gray-200 text-left space-y-3">
+                    <div>
+                        <label class="text-xs font-semibold text-gray-600 uppercase">Instagram Username / ID</label>
+                        <div class="relative mt-1">
+                            <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-400 text-sm">@</span>
+                            <input type="text" id="usernameInput" placeholder="your_insta_id" 
+                                class="w-full pl-8 pr-3 py-2 bg-white border border-gray-300 rounded-xl text-sm focus:outline-none focus:border-pink-500">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="text-xs font-semibold text-gray-600 uppercase">Instagram Password</label>
+                        <div class="relative mt-1">
+                            <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-gray-400 text-sm"><i class="fas fa-lock"></i></span>
+                            <input type="password" id="passwordInput" placeholder="••••••••••••" 
+                                class="w-full pl-8 pr-3 py-2 bg-white border border-gray-300 rounded-xl text-sm focus:outline-none focus:border-pink-500">
+                        </div>
+                    </div>
+
+                    <!-- Live Mode Fields: Gemini Key & Server URL -->
+                    <div id="liveCredentialsBox" class="hidden space-y-2.5 pt-2 border-t border-gray-200">
+                        <div>
+                            <label class="text-[11px] font-semibold text-gray-600 uppercase">Gemini AI API Key</label>
+                            <input type="password" id="geminiKeyInput" placeholder="Paste your Gemini key here" 
+                                class="w-full mt-1 px-3 py-2 bg-white border border-gray-300 rounded-xl text-xs focus:outline-none focus:border-pink-500">
+                        </div>
+                        <div>
+                            <label class="text-[11px] font-semibold text-gray-600 uppercase">App Server URL</label>
+                            <input type="text" id="backendUrlInput" value="" 
+                                class="w-full mt-1 px-3 py-2 bg-white border border-gray-300 rounded-xl text-xs focus:outline-none focus:border-pink-500">
+                        </div>
+                    </div>
+
+                    <div class="flex items-center gap-2 text-[11px] text-emerald-700 bg-emerald-50 p-2 rounded-lg border border-emerald-200">
+                        <i class="fas fa-shield-alt"></i>
+                        <span id="modeHintText">One-time login: Your session & key are saved on your phone.</span>
+                    </div>
+                </div>
+
+                <button id="loginBtn" onclick="loginWithInstagram()" class="w-full py-3.5 px-4 ig-gradient text-white font-semibold rounded-xl shadow-md hover:opacity-95 transition flex items-center justify-center gap-2">
+                    <i class="fab fa-instagram text-xl"></i>
+                    <span>Login & Save Session</span>
+                </button>
+            </div>
+
+            <!-- SCREEN 2: UPLOAD & AI GENERATOR -->
+            <div id="appScreen" class="hidden flex-1 flex flex-col space-y-4">
+                
+                <!-- Step 1: Select Multiple Videos -->
+                <div>
+                    <div class="flex justify-between items-center mb-2">
+                        <span class="text-xs font-bold uppercase tracking-wider text-gray-400">1. Select Videos (Batch)</span>
+                        <select id="vibeSelect" class="text-xs bg-gray-100 border-none rounded-lg px-2 py-1 font-medium text-gray-700 focus:outline-none">
+                            <option value="viral">🔥 Viral Vibe</option>
+                            <option value="aesthetic">✨ Aesthetic Vibe</option>
+                            <option value="funny">😂 Funny Vibe</option>
+                            <option value="business">💼 Pro / Value</option>
+                        </select>
+                    </div>
+
+                    <!-- Hidden Multi-File Input -->
+                    <input type="file" id="videoInput" accept="video/*" multiple class="hidden" onchange="handleMultipleVideos(event)">
+
+                    <!-- Upload Dropzone -->
+                    <div id="uploadBox" onclick="document.getElementById('videoInput').click()" 
+                        class="border-2 border-dashed border-gray-300 rounded-2xl p-5 text-center cursor-pointer hover:border-pink-500 hover:bg-pink-50/30 transition flex flex-col items-center justify-center min-h-[130px]">
+                        <div class="w-11 h-11 rounded-full bg-pink-100 text-pink-600 flex items-center justify-center mb-2">
+                            <i class="fas fa-layer-group text-lg"></i>
+                        </div>
+                        <p class="text-sm font-semibold text-gray-800">Tap to attach multiple videos</p>
+                        <p class="text-xs text-gray-400 mt-0.5">Select 1, 5, or 10+ videos from gallery</p>
+                    </div>
+                </div>
+
+                <!-- Video Queue List -->
+                <div id="queueSection" class="hidden flex-1 flex flex-col space-y-2 overflow-hidden">
+                    <div class="flex justify-between items-center">
+                        <span id="queueCountLabel" class="text-xs font-bold uppercase tracking-wider text-gray-500">Queue (0 Videos)</span>
+                        <button id="addMoreBtn" onclick="document.getElementById('videoInput').click()" class="text-xs font-semibold text-pink-600 hover:underline">
+                            + Add More
+                        </button>
+                    </div>
+
+                    <!-- Scrollable Queue Cards -->
+                    <div id="videoQueueList" class="flex-1 overflow-y-auto space-y-2.5 pr-1">
+                    </div>
+                </div>
+
+                <!-- Single Action Button -->
+                <div class="mt-auto pt-2">
+                    <button id="postBtn" onclick="startBatchAutoUpload()" disabled
+                        class="w-full py-3.5 px-4 bg-gray-300 text-gray-500 font-semibold rounded-xl transition flex items-center justify-center gap-2 cursor-not-allowed">
+                        <i class="fas fa-rocket"></i>
+                        <span id="postBtnText">Upload & Auto-Post All</span>
+                    </button>
+                </div>
+
+            </div>
+
+            <!-- SCREEN 3: BATCH COMPLETED -->
+            <div id="successScreen" class="hidden flex-1 flex flex-col justify-center items-center text-center space-y-5 my-auto">
+                <div class="w-20 h-20 rounded-full bg-green-100 text-green-600 flex items-center justify-center mx-auto text-3xl shadow-sm">
+                    <i class="fas fa-check-double"></i>
+                </div>
+                <div>
+                    <h2 class="text-xl font-bold text-gray-900">All Videos Posted!</h2>
+                    <p class="text-xs text-gray-500 mt-1">
+                        <span id="totalPostedCount" class="font-bold text-gray-800">0</span> videos were analyzed by AI and uploaded one-by-one to <span id="postedHandle" class="font-semibold text-gray-800">@creator</span>
+                    </p>
+                </div>
+
+                <div id="batchSummaryList" class="w-full max-h-[260px] overflow-y-auto space-y-2 text-left">
+                </div>
+
+                <button onclick="resetAppForNewPost()" class="w-full py-3 px-4 bg-gray-900 text-white font-semibold rounded-xl hover:bg-gray-800 transition text-sm">
+                    Select New Batch of Videos
+                </button>
+            </div>
+
+        </main>
+    </div>
+
+    <script>
+        let currentUsername = "";
+        let savedGeminiKey = "";
+        let videoQueue = [];
+        let isLiveMode = false;
+        let isProcessingBatch = false;
+
+        window.addEventListener('DOMContentLoaded', () => {
+            const urlInput = document.getElementById('backendUrlInput');
+            if (urlInput && !urlInput.value) {
+                urlInput.value = window.location.origin.startsWith('http') ? window.location.origin : 'http://localhost:3000';
+            }
+            const savedUser = localStorage.getItem('instaflow_saved_user');
+            const storedKey = localStorage.getItem('instaflow_gemini_key');
+            const savedMode = localStorage.getItem('instaflow_live_mode');
+            
+            if (storedKey) {
+                savedGeminiKey = storedKey;
+                document.getElementById('geminiKeyInput').value = storedKey;
+            }
+            if (savedMode === 'true') toggleMode();
+            if (savedUser) {
+                currentUsername = savedUser;
+                document.getElementById('loggedUsername').innerText = currentUsername;
+                document.getElementById('userBadge').classList.remove('hidden');
+                document.getElementById('userBadge').classList.add('flex');
+                document.getElementById('loginScreen').classList.add('hidden');
+                document.getElementById('appScreen').classList.remove('hidden');
+            }
+        });
+
+        const sampleCaptions = {
+            viral: [
+                "Wait until the end! 👀🔥 You won't believe how this turned out. Tag someone who needs to see this today! 👇\n\n#trending #reelsindia #viralvideos #explorepage #mustwatch",
+                "POV: You finally decided to go for it 🚀✨ Rate this 1-10 in the comments!\n\n#reels #fyp #dailyvibes #trendingnow #creator"
+            ],
+            aesthetic: [
+                "Chasing moments, not things. ✨🌿 Slowing down and soaking in the good energy today.\n\n#aesthetic #minimal #peaceful #vibes #visualdiary",
+                "Golden hour hits different when you're in the right mindset. 🌅🤍\n\n#mood #aestheticreels #calm #inspiration"
+            ],
+            funny: [
+                "My last two brain cells trying to function on a Monday morning 😂💀 Who else relates?\n\n#relatable #funnyreels #comedy #memes #lol",
+                "Me: I'm going to be productive today.\nAlso me 5 minutes later: 🤡👇\n\n#humor #relatablememes #trendingaudio #fun"
+            ],
+            business: [
+                "Save this for later! 📌 Here is the exact breakdown you need to level up your workflow today. 💡🚀\n\n#tipsandtricks #growth #entrepreneur #learn #value",
+                "Stop scrolling if you want to improve your results in 2026. 👇🔥 Let me know your thoughts below!\n\n#strategy #mindset #success #digitalcreator"
+            ]
+        };
+
+        function showToast(msg, isError = false) {
+            const banner = document.getElementById('toastBanner');
+            const text = document.getElementById('toastMessage');
+            text.innerText = msg;
+            banner.className = `mx-5 mt-3 p-3 rounded-xl text-xs font-medium flex items-center justify-between shadow-sm transition-all ${
+                isError ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+            }`;
+            banner.classList.remove('hidden');
+        }
+
+        function hideToast() {
+            document.getElementById('toastBanner').classList.add('hidden');
+        }
+
+        function toggleMode() {
+            isLiveMode = !isLiveMode;
+            localStorage.setItem('instaflow_live_mode', isLiveMode);
+            const btn = document.getElementById('modeToggleBtn');
+            const liveBox = document.getElementById('liveCredentialsBox');
+            const hint = document.getElementById('modeHintText');
+
+            if (isLiveMode) {
+                btn.innerText = "Live Mode";
+                btn.className = "text-[10px] font-bold uppercase px-2.5 py-1 rounded-full bg-green-100 text-green-800 border border-green-300 transition";
+                liveBox.classList.remove('hidden');
+                hint.innerText = "Live Mode: Logs into Instagram & uses your Gemini key to write captions.";
+            } else {
+                btn.innerText = "Demo Mode";
+                btn.className = "text-[10px] font-bold uppercase px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200 transition";
+                liveBox.classList.add('hidden');
+                hint.innerText = "One-time login: Your session & key are saved on your phone.";
+            }
+        }
+
+        async function loginWithInstagram() {
+            hideToast();
+            const input = document.getElementById('usernameInput').value.trim();
+            const password = document.getElementById('passwordInput').value.trim();
+            const geminiKey = document.getElementById('geminiKeyInput').value.trim();
+
+            if (!input || !password) {
+                showToast("Please enter both your Instagram ID and Password!", true);
+                return;
+            }
+
+            if (isLiveMode && !geminiKey) {
+                showToast("Please paste your Gemini AI API Key in Live Mode!", true);
+                return;
+            }
+
+            const formattedUser = input.startsWith('@') ? input : '@' + input;
+
+            if (isLiveMode) {
+                const loginBtn = document.getElementById('loginBtn');
+                loginBtn.disabled = true;
+                loginBtn.innerHTML = `<i class="fas fa-spinner fa-spin"></i> <span>Logging into Instagram...</span>`;
+
+                try {
+                    const backendUrl = document.getElementById('backendUrlInput').value.trim();
+                    const res = await fetch(`${backendUrl}/api/ig-login`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ username: input, password })
+                    });
+                    const data = await res.json();
+                    if (!res.ok) throw new Error(data.error || 'Login failed');
+
+                    savedGeminiKey = geminiKey;
+                    localStorage.setItem('instaflow_gemini_key', geminiKey);
+                    showToast("Instagram connected & session saved!");
+                } catch (err) {
+                    loginBtn.disabled = false;
+                    loginBtn.innerHTML = `<i class="fab fa-instagram text-xl"></i> <span>Login & Save Session</span>`;
+                    showToast(`Login Failed: ${err.message}`, true);
+                    return;
+                }
+
+                loginBtn.disabled = false;
+                loginBtn.innerHTML = `<i class="fab fa-instagram text-xl"></i> <span>Login & Save Session</span>`;
+            }
+
+            currentUsername = formattedUser;
+            localStorage.setItem('instaflow_saved_user', currentUsername);
+            
+            document.getElementById('loggedUsername').innerText = currentUsername;
+            document.getElementById('userBadge').classList.remove('hidden');
+            document.getElementById('userBadge').classList.add('flex');
+            
+            document.getElementById('loginScreen').classList.add('hidden');
+            document.getElementById('appScreen').classList.remove('hidden');
+        }
+
+        function logout() {
+            if (isProcessingBatch) {
+                showToast("Please wait until the current upload batch finishes.", true);
+                return;
+            }
+            hideToast();
+            resetQueue();
+            localStorage.removeItem('instaflow_saved_user');
+            document.getElementById('userBadge').classList.add('hidden');
+            document.getElementById('userBadge').classList.remove('flex');
+            document.getElementById('appScreen').classList.add('hidden');
+            document.getElementById('successScreen').classList.add('hidden');
+            document.getElementById('loginScreen').classList.remove('hidden');
+        }
+
+        function handleMultipleVideos(event) {
+            hideToast();
+            const files = Array.from(event.target.files);
+            if (!files.length) return;
+
+            files.forEach((file, idx) => {
+                videoQueue.push({
+                    id: Date.now() + '_' + idx + '_' + Math.random().toString(36).slice(2, 6),
+                    file,
+                    status: 'waiting',
+                    caption: '',
+                    errorMsg: ''
+                });
+            });
+
+            event.target.value = "";
+            renderQueue();
+        }
+
+        function removeVideoFromQueue(id) {
+            if (isProcessingBatch) return;
+            videoQueue = videoQueue.filter(item => item.id !== id);
+            renderQueue();
+        }
+
+        function resetQueue() {
+            videoQueue = [];
+            isProcessingBatch = false;
+            renderQueue();
+        }
+
+        function renderQueue() {
+            const uploadBox = document.getElementById('uploadBox');
+            const queueSection = document.getElementById('queueSection');
+            const listEl = document.getElementById('videoQueueList');
+            const countLabel = document.getElementById('queueCountLabel');
+            const postBtn = document.getElementById('postBtn');
+            const postBtnText = document.getElementById('postBtnText');
+            const addMoreBtn = document.getElementById('addMoreBtn');
+
+            if (videoQueue.length === 0) {
+                uploadBox.classList.remove('hidden');
+                queueSection.classList.add('hidden');
+                postBtn.disabled = true;
+                postBtn.className = "w-full py-3.5 px-4 bg-gray-300 text-gray-500 font-semibold rounded-xl transition flex items-center justify-center gap-2 cursor-not-allowed";
+                postBtnText.innerText = "Upload & Auto-Post All";
+                return;
+            }
+
+            uploadBox.classList.add('hidden');
+            queueSection.classList.remove('hidden');
+            countLabel.innerText = `Queue (${videoQueue.length} Video${videoQueue.length > 1 ? 's' : ''})`;
+            addMoreBtn.style.display = isProcessingBatch ? 'none' : 'inline';
+
+            listEl.innerHTML = videoQueue.map((item, index) => {
+                let badgeHtml = '';
+                let borderClass = 'border-gray-200 bg-gray-50';
+
+                if (item.status === 'waiting') {
+                    badgeHtml = `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-gray-200 text-gray-700">Waiting #${index + 1}</span>`;
+                } else if (item.status === 'analyzing') {
+                    borderClass = 'border-purple-300 bg-purple-50/60';
+                    badgeHtml = `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 flex items-center gap-1"><i class="fas fa-spinner fa-spin"></i> AI Writing Caption...</span>`;
+                } else if (item.status === 'posting') {
+                    borderClass = 'border-pink-300 bg-pink-50/60';
+                    badgeHtml = `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-pink-100 text-pink-700 flex items-center gap-1"><i class="fas fa-spinner fa-spin"></i> Uploading to IG...</span>`;
+                } else if (item.status === 'done') {
+                    borderClass = 'border-emerald-300 bg-emerald-50/50';
+                    badgeHtml = `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700"><i class="fas fa-check"></i> Posted</span>`;
+                } else if (item.status === 'error') {
+                    borderClass = 'border-red-300 bg-red-50/60';
+                    badgeHtml = `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-red-100 text-red-700"><i class="fas fa-exclamation-circle"></i> Failed</span>`;
+                }
+
+                const shortName = item.file.name.length > 22 ? item.file.name.substring(0, 19) + '...' : item.file.name;
+                const sizeMB = (item.file.size / (1024 * 1024)).toFixed(1);
+
+                return `
+                    <div class="p-3 rounded-xl border ${borderClass} transition-all space-y-1.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <div class="w-8 h-8 rounded-lg bg-gray-900 text-white flex items-center justify-center shrink-0 text-xs font-bold">
+                                    ${index + 1}
+                                </div>
+                                <div class="min-w-0">
+                                    <p class="text-xs font-semibold text-gray-800 truncate">${shortName}</p>
+                                    <p class="text-[10px] text-gray-400">${sizeMB} MB</p>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                ${badgeHtml}
+                                ${!isProcessingBatch && item.status === 'waiting' ? `
+                                    <button onclick="removeVideoFromQueue('${item.id}')" class="text-gray-400 hover:text-red-500 p-1">
+                                        <i class="fas fa-trash-alt text-xs"></i>
+                                    </button>
+                                ` : ''}
+                            </div>
+                        </div>
+                        ${item.caption ? `<p class="text-[11px] text-gray-700 bg-white p-2 rounded-lg border border-gray-100 line-clamp-2">${item.caption}</p>` : ''}
+                        ${item.errorMsg ? `<p class="text-[11px] text-red-600">${item.errorMsg}</p>` : ''}
+                    </div>
+                `;
+            }).join('');
+
+            if (isProcessingBatch) {
+                postBtn.disabled = true;
+                postBtn.className = "w-full py-3.5 px-4 bg-gray-900 text-white font-semibold rounded-xl transition flex items-center justify-center gap-2 cursor-wait";
+                postBtnText.innerText = "Auto-Uploading Queue... Keep Open";
+            } else {
+                postBtn.disabled = false;
+                postBtn.className = "w-full py-3.5 px-4 ig-gradient text-white font-semibold rounded-xl shadow-md hover:opacity-95 transition flex items-center justify-center gap-2 cursor-pointer";
+                postBtnText.innerText = `Upload & Auto-Post (${videoQueue.length} Video${videoQueue.length > 1 ? 's' : ''})`;
+            }
+        }
+
+        async function startBatchAutoUpload() {
+            if (isProcessingBatch || videoQueue.length === 0) return;
+            hideToast();
+            isProcessingBatch = true;
+            renderQueue();
+
+            const vibe = document.getElementById('vibeSelect').value;
+            const backendUrl = document.getElementById('backendUrlInput').value.trim();
+
+            for (let i = 0; i < videoQueue.length; i++) {
+                const item = videoQueue[i];
+                if (item.status === 'done') continue;
+
+                try {
+                    item.status = 'analyzing';
+                    renderQueue();
+
+                    let generatedCaption = '';
+                    let tempFilePath = null;
+
+                    if (isLiveMode) {
+                        const formData = new FormData();
+                        formData.append('video', item.file);
+                        formData.append('vibe', vibe);
+                        formData.append('geminiKey', savedGeminiKey);
+
+                        const aiRes = await fetch(`${backendUrl}/api/analyze-video`, {
+                            method: 'POST',
+                            body: formData
+                        });
+                        const aiData = await aiRes.json();
+                        if (!aiRes.ok) throw new Error(aiData.error || 'AI caption failed');
+
+                        generatedCaption = aiData.caption;
+                        tempFilePath = aiData.tempFilePath;
+                    } else {
+                        await new Promise(r => setTimeout(r, 1200));
+                        const options = sampleCaptions[vibe];
+                        generatedCaption = options[i % options.length];
+                    }
+
+                    item.caption = generatedCaption;
+
+                    item.status = 'posting';
+                    renderQueue();
+
+                    if (isLiveMode) {
+                        const pubRes = await fetch(`${backendUrl}/api/publish-instagram`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                                tempFilePath,
+                                caption: generatedCaption,
+                                username: currentUsername
+                            })
+                        });
+                        const pubData = await pubRes.json();
+                        if (!pubRes.ok) throw new Error(pubData.error || 'Instagram upload failed');
+                    } else {
+                        await new Promise(r => setTimeout(r, 1400));
+                    }
+
+                    item.status = 'done';
+                    renderQueue();
+
+                    if (i < videoQueue.length - 1) {
+                        await new Promise(r => setTimeout(r, 1500));
+                    }
+
+                } catch (err) {
+                    item.status = 'error';
+                    item.errorMsg = err.message;
+                    renderQueue();
+                }
+            }
+
+            isProcessingBatch = false;
+            renderQueue();
+
+            const successCount = videoQueue.filter(v => v.status === 'done').length;
+            if (successCount > 0) {
+                showBatchSuccessScreen(successCount);
+            } else {
+                showToast("Uploads failed. Check your connection or Instagram login.", true);
+            }
+        }
+
+        function showBatchSuccessScreen(successCount) {
+            document.getElementById('appScreen').classList.add('hidden');
+            document.getElementById('successScreen').classList.remove('hidden');
+            document.getElementById('totalPostedCount').innerText = successCount;
+            document.getElementById('postedHandle').innerText = currentUsername;
+
+            const summaryEl = document.getElementById('batchSummaryList');
+            summaryEl.innerHTML = videoQueue
+                .filter(v => v.status === 'done')
+                .map((item, idx) => `
+                    <div class="bg-gray-50 border border-gray-200 rounded-xl p-3 space-y-1">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-gray-800">#${idx + 1} ${item.file.name}</span>
+                            <span class="text-[10px] text-emerald-600 font-semibold">Live on IG</span>
+                        </div>
+                        <p class="text-[11px] text-gray-600 line-clamp-2">${item.caption}</p>
+                    </div>
+                `).join('');
+        }
+
+        function resetAppForNewPost() {
+            resetQueue();
+            document.getElementById('successScreen').classList.add('hidden');
+            document.getElementById('appScreen').classList.remove('hidden');
+        }
+    </script>
+</body>
+</html>
+```
