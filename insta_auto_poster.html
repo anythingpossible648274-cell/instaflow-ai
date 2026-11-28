@@ -52,7 +52,7 @@
             </div>
             <div class="flex items-center gap-1.5 min-w-0">
                 <span class="text-[9px] font-bold uppercase px-2 py-1 rounded-full bg-purple-100 text-purple-800 border border-purple-300 shrink-0">
-                    V2.5 Cloud
+                    V2.6 Cloud
                 </span>
                 <div id="userBadge" class="hidden items-center gap-1.5 bg-gray-100 px-2.5 py-1 rounded-full min-w-0">
                     <div class="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse shrink-0"></div>
@@ -265,7 +265,7 @@
                     </details>
                 </div>
 
-                <!-- Clean Status Box (No video clutter here — videos go straight to Clips tab!) -->
+                <!-- Clean Status Box -->
                 <div id="clipperStatusCard" class="hidden rounded-2xl p-3.5 border space-y-2">
                     <div class="flex items-start gap-2.5">
                         <i id="clipperStatusIcon" class="fas fa-spinner fa-spin text-purple-600 mt-0.5 text-base shrink-0"></i>
@@ -276,7 +276,7 @@
                     </div>
                     <button id="goToVaultBtn" onclick="switchMode('vault')" class="hidden w-full py-2 px-3 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow-sm hover:bg-emerald-700 transition flex items-center justify-center gap-1.5">
                         <i class="fas fa-film"></i>
-                        <span>Open Generated Clips</span>
+                        <span id="goToVaultBtnText">Open Generated Clips</span>
                     </button>
                 </div>
 
@@ -753,7 +753,7 @@
         }
 
         // =====================================================================
-        // V2.5 BACKGROUND YOUTUBE CLIPPER (GENERATION ONLY)
+        // V2.6 BACKGROUND YOUTUBE CLIPPER (GENERATION ONLY)
         // =====================================================================
 
         async function startYoutubeClipping() {
@@ -824,6 +824,7 @@
                 const title = document.getElementById('clipperProgressTitle');
                 const videoName = document.getElementById('clipperVideoName');
                 const goBtn = document.getElementById('goToVaultBtn');
+                const goBtnText = document.getElementById('goToVaultBtnText');
                 const startBtn = document.getElementById('startClipperBtn');
 
                 if (!task) {
@@ -838,7 +839,13 @@
                     card.classList.add('bg-purple-50', 'border-purple-200');
                     icon.className = 'fas fa-spinner fa-spin text-purple-600 mt-0.5 text-base shrink-0';
                     title.innerText = task.progressText || 'Cutting clips in cloud...';
-                    goBtn.classList.add('hidden');
+                    if (task.generatedCount > 0) {
+                        goBtn.classList.remove('hidden');
+                        goBtnText.innerText = `View Ready Clips (${task.generatedCount}/${task.totalExpected})`;
+                        fetchSavedClips();
+                    } else {
+                        goBtn.classList.add('hidden');
+                    }
                     startBtn.disabled = true;
                     startBtn.innerHTML = `<i class="fas fa-cloud"></i> <span>Cloud Cutting (${task.generatedCount}/${task.totalExpected})...</span>`;
                 } else if (task.status === 'done') {
@@ -846,13 +853,19 @@
                     icon.className = 'fas fa-check-circle text-emerald-600 mt-0.5 text-base shrink-0';
                     title.innerText = task.progressText || 'Done! Clips saved to Clips tab.';
                     goBtn.classList.remove('hidden');
+                    goBtnText.innerText = `Open Generated Clips (${task.generatedCount})`;
                     startBtn.disabled = false;
                     startBtn.innerHTML = `<i class="fas fa-magic"></i> <span>Generate More Clips</span>`;
                 } else if (task.status === 'error') {
                     card.classList.add('bg-red-50', 'border-red-200');
                     icon.className = 'fas fa-exclamation-triangle text-red-600 mt-0.5 text-base shrink-0';
                     title.innerText = task.errorMsg || 'Failed to extract clips';
-                    goBtn.classList.add('hidden');
+                    if (task.generatedCount > 0) {
+                        goBtn.classList.remove('hidden');
+                        goBtnText.innerText = `View Ready Clips (${task.generatedCount})`;
+                    } else {
+                        goBtn.classList.add('hidden');
+                    }
                     startBtn.disabled = false;
                     startBtn.innerHTML = `<i class="fas fa-redo"></i> <span>Retry Clipping</span>`;
                 }
@@ -860,7 +873,7 @@
         }
 
         // =====================================================================
-        // V2.5 SAVED CLIPS VAULT (PLAY, UPLOAD TO IG, DELETE)
+        // V2.6 SAVED CLIPS VAULT (PLAY, UPLOAD TO IG, DELETE)
         // =====================================================================
 
         async function fetchSavedClips() {
