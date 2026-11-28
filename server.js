@@ -273,7 +273,15 @@ app.post('/api/analyze-video', upload.single('video'), async (req, res) => {
 
         const response = await ai.models.generateContent({
             model: 'gemini-2.5-flash',
-            contents: [uploadResult, prompt]
+            contents: [
+                {
+                    fileData: {
+                        fileUri: uploadResult.uri,
+                        mimeType: uploadResult.mimeType || mimeType
+                    }
+                },
+                prompt
+            ]
         });
 
         await ai.files.delete({ name: uploadResult.name });
