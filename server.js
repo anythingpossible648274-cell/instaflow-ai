@@ -49,6 +49,10 @@ app.post('/api/ig-login', async (req, res) => {
         const cleanUser = username.replace('@', '').trim();
         ig.state.generateDevice(cleanUser);
 
+        // Skip deprecated Instagram endpoints that return 404
+        ig.qe.syncLoginExperiments = async () => ({});
+        ig.qe.syncExperiments = async () => ({});
+
         ig.request.end$.subscribe(async () => {
             const serialized = await ig.state.serialize();
             delete serialized.constants;
