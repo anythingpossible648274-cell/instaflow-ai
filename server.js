@@ -1,6 +1,4 @@
-```javascript
-// server.js - Complete Backend for InstaFlow AI (One-Time IG Username/Password Login + Gemini AI)
-// Prerequisites: Run `npm install express multer cors dotenv @google/genai instagram-private-api ffmpeg-static fluent-ffmpeg`
+// server.js - Complete Backend for InstaFlow AI (Lightweight, No FFmpeg Needed)
 
 const express = require('express');
 const multer = require('multer');
@@ -9,27 +7,20 @@ const fs = require('fs');
 const path = require('path');
 const { GoogleGenAI } = require('@google/genai');
 const { IgApiClient } = require('instagram-private-api');
-const ffmpeg = require('fluent-ffmpeg');
-const ffmpegPath = require('ffmpeg-static');
 require('dotenv').config();
-
-ffmpeg.setFfmpegPath(ffmpegPath);
 
 const app = express();
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '50mb' }));
 app.use(express.static(__dirname));
 
-// Serve the mobile website directly when opened in Chrome on Android
 app.get('/', (req, res) => {
     res.sendFile(path.join(__dirname, 'insta_auto_poster.html'));
 });
 
-// Ensure uploads directory exists
 if (!fs.existsSync('uploads')) fs.mkdirSync('uploads');
 const upload = multer({ dest: 'uploads/' });
 
-// Initialize Instagram Private Client & Session Storage
 const ig = new IgApiClient();
 const SESSION_FILE = path.join(__dirname, 'ig_session.json');
 
@@ -47,23 +38,7 @@ async function restoreSession(username) {
     return false;
 }
 
-function extractCoverImage(videoPath, outputPath) {
-    return new Promise((resolve, reject) => {
-        ffmpeg(videoPath)
-            .screenshots({
-                timestamps: ['00:00:01'],
-                filename: path.basename(outputPath),
-                folder: path.dirname(outputPath),
-                size: '720x1280'
-            })
-            .on('end', () => resolve(outputPath))
-            .on('error', (err) => reject(err));
-    });
-}
-
-/**
- * ENDPOINT 0: One-Time Instagram Login with Username & Password
- */
+// ENDPOINT 0: One-Time Instagram Login with Username & Password
 app.post('/api/ig-login', async (req, res) => {
     const { username, password } = req.body;
     if (!username || !password) {
@@ -97,9 +72,7 @@ app.post('/api/ig-login', async (req, res) => {
     }
 });
 
-/**
- * ENDPOINT 1: Upload Video & Generate Real AI Caption via Gemini
- */
+// ENDPOINT 1: Upload Video & Generate Real AI Caption via Gemini
 app.post('/api/analyze-video', upload.single('video'), async (req, res) => {
     try {
         if (!req.file) {
@@ -115,8 +88,6 @@ app.post('/api/analyze-video', upload.single('video'), async (req, res) => {
         const vibe = req.body.vibe || 'viral';
         const filePath = req.file.path;
         const mimeType = req.file.mimetype;
-
-        console.log(`Uploading ${req.file.originalname} to Gemini for analysis...`);
 
         const uploadResult = await ai.files.upload({
             file: filePath,
@@ -139,10 +110,7 @@ app.post('/api/analyze-video', upload.single('video'), async (req, res) => {
 
         const response = await ai.models.generateContent({
             model: 'gemini-2.5-flash',
-            contents: [
-                uploadResult,
-                prompt
-            ]
+            contents: [uploadResult, prompt]
         });
 
         await ai.files.delete({ name: uploadResult.name });
@@ -159,11 +127,9 @@ app.post('/api/analyze-video', upload.single('video'), async (req, res) => {
     }
 });
 
-/**
- * ENDPOINT 2: Publish Video + AI Caption directly using your saved IG Login Session
- */
+// ENDPOINT 2: Publish Video + Cover + AI Caption to Instagram
 app.post('/api/publish-instagram', async (req, res) => {
-    const { tempFilePath, caption, username } = req.body;
+    const { tempFilePath, caption, username, coverBase64 } = req.body;
 
     try {
         if (!tempFilePath || !fs.existsSync(tempFilePath)) {
@@ -176,13 +142,10 @@ app.post('/api/publish-instagram', async (req, res) => {
             return res.status(401).json({ error: 'Session expired. Please log in again with your IG ID & Password.' });
         }
 
-        const coverPath = `${tempFilePath}_cover.jpg`;
-        await extractCoverImage(tempFilePath, coverPath);
-
         const videoBuffer = fs.readFileSync(tempFilePath);
-        const coverBuffer = fs.readFileSync(coverPath);
+        const base64Data = (coverBase64 || '').replace(/^data:image\/\w+;base64,/, '');
+        const coverBuffer = Buffer.from(base64Data, 'base64');
 
-        console.log(`Publishing video directly to @${cleanUser}...`);
         const publishResult = await ig.publish.video({
             video: videoBuffer,
             coverImage: coverBuffer,
@@ -190,8 +153,6 @@ app.post('/api/publish-instagram', async (req, res) => {
         });
 
         fs.unlinkSync(tempFilePath);
-        if (fs.existsSync(coverPath)) fs.unlinkSync(coverPath);
-
         await new Promise((resolve) => setTimeout(resolve, 2000));
 
         res.json({
@@ -212,4 +173,3 @@ const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
     console.log(`🚀 InstaFlow AI Backend running on http://localhost:${PORT}`);
 });
-```
