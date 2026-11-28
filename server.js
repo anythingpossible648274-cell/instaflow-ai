@@ -1,4 +1,4 @@
-// server.js - 100% Official Instagram Graph API Reel Auto-Poster
+// server.js - 100% Bulletproof Official Instagram Graph API Reel Auto-Poster
 require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
@@ -28,7 +28,94 @@ const storage = multer.diskStorage({
     }
 });
 
-const upload = multer({ storage, limits: { fileSize: 100 * 1024 * 1024 } });
+const upload = multer({ storage, limits: { fileSize: 150 * 1024 * 1024 } });
+
+// Helper: Publish a single Reel with built-in 3x auto-retry so temporary Meta glitches never fail
+async function publishReelWithRetry({ cleanId, cleanToken, publicVideoUrl, caption }) {
+    let lastError = null;
+
+    for (let tryNum = 1; tryNum <= 3; tryNum++) {
+        try {
+            // Step 1: Create Instagram Reel Media Container
+            const createParams = new URLSearchParams({
+                media_type: 'REELS',
+                video_url: publicVideoUrl,
+                caption: caption || '',
+                share_to_feed: 'true',
+                access_token: cleanToken
+            });
+
+            const createResp = await fetch(
+                `https://graph.facebook.com/v21.0/${encodeURIComponent(cleanId)}/media`,
+                {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: createParams.toString()
+                }
+            );
+            const createData = await createResp.json();
+
+            if (!createResp.ok || !createData.id) {
+                throw new Error(createData.error?.message || 'Failed to create Instagram Reel container.');
+            }
+
+            const creationId = createData.id;
+
+            // Step 2: Poll until Instagram finishes processing the video (up to 120 seconds)
+            let isReady = false;
+            for (let attempt = 0; attempt < 40; attempt++) {
+                await new Promise((r) => setTimeout(r, 3000));
+
+                const statusResp = await fetch(
+                    `https://graph.facebook.com/v21.0/${creationId}?fields=status_code,status&access_token=${encodeURIComponent(cleanToken)}`
+                );
+                const statusData = await statusResp.json();
+
+                if (statusData.status_code === 'FINISHED') {
+                    isReady = true;
+                    break;
+                }
+                if (statusData.status_code === 'ERROR' || statusData.status_code === 'EXPIRED') {
+                    throw new Error(`Instagram video processing error (${statusData.status || statusData.status_code})`);
+                }
+            }
+
+            if (!isReady) {
+                throw new Error('Instagram video processing timed out.');
+            }
+
+            // Step 3: Publish the Reel Live
+            const publishParams = new URLSearchParams({
+                creation_id: creationId,
+                access_token: cleanToken
+            });
+
+            const pubResp = await fetch(
+                `https://graph.facebook.com/v21.0/${encodeURIComponent(cleanId)}/media_publish`,
+                {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: publishParams.toString()
+                }
+            );
+            const pubData = await pubResp.json();
+
+            if (!pubResp.ok || !pubData.id) {
+                throw new Error(pubData.error?.message || 'Failed to publish Reel to Instagram.');
+            }
+
+            return pubData.id;
+        } catch (err) {
+            lastError = err;
+            console.warn(`Attempt ${tryNum}/3 failed:`, err.message);
+            if (tryNum < 3) {
+                await new Promise((r) => setTimeout(r, 5000));
+            }
+        }
+    }
+
+    throw lastError;
+}
 
 // ENDPOINT 1: Verify Official Instagram Graph API Account ID & Token
 app.post('/api/ig-verify-token', async (req, res) => {
@@ -67,7 +154,7 @@ app.post('/api/publish-instagram', upload.single('video'), async (req, res) => {
 
     try {
         if (!tempFilePath || !fs.existsSync(tempFilePath)) {
-            return res.status(400).json({ error: 'Video file missing. Please tap Retry.' });
+            return res.status(400).json({ error: 'Video file missing on server.' });
         }
         if (!igUserId || !accessToken) {
             return res.status(401).json({ error: 'Missing Instagram Account ID or Access Token.' });
@@ -78,80 +165,18 @@ app.post('/api/publish-instagram', upload.single('video'), async (req, res) => {
         const baseUrl = (serverBaseUrl || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
         const publicVideoUrl = `${baseUrl}/uploads/${path.basename(tempFilePath)}`;
 
-        // Step 1: Create Instagram Reel Media Container
-        const createParams = new URLSearchParams({
-            media_type: 'REELS',
-            video_url: publicVideoUrl,
-            caption: caption || '',
-            share_to_feed: 'true',
-            access_token: cleanToken
+        const mediaId = await publishReelWithRetry({
+            cleanId,
+            cleanToken,
+            publicVideoUrl,
+            caption
         });
 
-        const createResp = await fetch(
-            `https://graph.facebook.com/v21.0/${encodeURIComponent(cleanId)}/media`,
-            {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                body: createParams.toString()
-            }
-        );
-        const createData = await createResp.json();
-
-        if (!createResp.ok || !createData.id) {
-            throw new Error(createData.error?.message || 'Failed to create Instagram Reel container.');
-        }
-
-        const creationId = createData.id;
-
-        // Step 2: Poll until Instagram finishes processing the video (up to 90 seconds)
-        let isReady = false;
-        for (let attempt = 0; attempt < 30; attempt++) {
-            await new Promise((r) => setTimeout(r, 3000));
-
-            const statusResp = await fetch(
-                `https://graph.facebook.com/v21.0/${creationId}?fields=status_code,status&access_token=${encodeURIComponent(cleanToken)}`
-            );
-            const statusData = await statusResp.json();
-
-            if (statusData.status_code === 'FINISHED') {
-                isReady = true;
-                break;
-            }
-            if (statusData.status_code === 'ERROR' || statusData.status_code === 'EXPIRED') {
-                throw new Error(`Instagram video processing failed (${statusData.status || statusData.status_code}).`);
-            }
-        }
-
-        if (!isReady) {
-            throw new Error('Instagram took too long to process the video. Please tap Retry.');
-        }
-
-        // Step 3: Publish the Reel Live
-        const publishParams = new URLSearchParams({
-            creation_id: creationId,
-            access_token: cleanToken
-        });
-
-        const pubResp = await fetch(
-            `https://graph.facebook.com/v21.0/${encodeURIComponent(cleanId)}/media_publish`,
-            {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-                body: publishParams.toString()
-            }
-        );
-        const pubData = await pubResp.json();
-
-        if (!pubResp.ok || !pubData.id) {
-            throw new Error(pubData.error?.message || 'Failed to publish Reel to Instagram.');
-        }
-
-        // Clean up uploaded file after successful publish
         if (fs.existsSync(tempFilePath)) fs.unlinkSync(tempFilePath);
 
         res.json({
             success: true,
-            mediaId: pubData.id,
+            mediaId,
             message: 'Reel published live via Official Instagram Graph API!'
         });
 
