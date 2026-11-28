@@ -29,22 +29,22 @@
             </div>
         </div>
 
-        <header class="px-5 py-4 flex items-center justify-between border-b border-gray-100 bg-white z-10">
-            <div class="flex items-center gap-2">
-                <div class="w-8 h-8 rounded-xl ig-gradient flex items-center justify-center text-white shadow-sm">
-                    <i class="fab fa-instagram text-lg"></i>
+        <header class="px-4 py-3.5 flex items-center justify-between gap-2 border-b border-gray-100 bg-white z-10">
+            <div class="flex items-center gap-1.5 shrink-0">
+                <div class="w-7 h-7 rounded-lg ig-gradient flex items-center justify-center text-white shadow-sm">
+                    <i class="fab fa-instagram text-sm"></i>
                 </div>
-                <span class="font-bold text-lg tracking-tight text-gray-900">InstaFlow <span class="ig-text-gradient">AI</span></span>
+                <span class="font-bold text-base tracking-tight text-gray-900">InstaFlow</span>
             </div>
-            <div class="flex items-center gap-2">
-                <button onclick="toggleMode()" id="modeToggleBtn" class="text-[10px] font-bold uppercase px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200 transition">
-                    Demo Mode
+            <div class="flex items-center gap-1.5 min-w-0">
+                <button onclick="toggleMode()" id="modeToggleBtn" class="text-[9px] font-bold uppercase px-2 py-1 rounded-full bg-green-100 text-green-800 border border-green-300 transition shrink-0">
+                    Live Mode
                 </button>
-                <div id="userBadge" class="hidden items-center gap-2 bg-gray-100 px-3 py-1.5 rounded-full">
-                    <div class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></div>
-                    <span id="loggedUsername" class="text-xs font-semibold text-gray-700">@creator</span>
-                    <button onclick="logout()" class="text-gray-400 hover:text-red-500 ml-1" title="Disconnect">
-                        <i class="fas fa-sign-out-alt text-xs"></i>
+                <div id="userBadge" class="hidden items-center gap-1.5 bg-gray-100 px-2.5 py-1 rounded-full min-w-0">
+                    <div class="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse shrink-0"></div>
+                    <span id="loggedUsername" class="text-[11px] font-semibold text-gray-700 truncate max-w-[75px]">@creator</span>
+                    <button onclick="logout()" class="text-red-500 hover:text-red-700 ml-0.5 shrink-0 font-bold text-[10px]" title="Logout">
+                        <i class="fas fa-sign-out-alt"></i>
                     </button>
                 </div>
             </div>
@@ -86,7 +86,7 @@
                         </div>
                     </div>
 
-                    <div id="liveCredentialsBox" class="hidden space-y-2.5 pt-2 border-t border-gray-200">
+                    <div id="liveCredentialsBox" class="space-y-2.5 pt-2 border-t border-gray-200">
                         <div>
                             <label class="text-[11px] font-semibold text-gray-600 uppercase">Gemini AI API Key</label>
                             <input type="password" id="geminiKeyInput" placeholder="Paste your Gemini key here" 
@@ -101,7 +101,7 @@
 
                     <div class="flex items-center gap-2 text-[11px] text-emerald-700 bg-emerald-50 p-2 rounded-lg border border-emerald-200">
                         <i class="fas fa-shield-alt"></i>
-                        <span id="modeHintText">One-time login: Your session & key are saved on your phone.</span>
+                        <span id="modeHintText">Live Mode: Logs into Instagram & uses your Gemini key to write captions.</span>
                     </div>
                 </div>
 
@@ -182,7 +182,7 @@
         let currentUsername = "";
         let savedGeminiKey = "";
         let videoQueue = [];
-        let isLiveMode = false;
+        let isLiveMode = true;
         let isProcessingBatch = false;
 
         window.addEventListener('DOMContentLoaded', () => {
@@ -198,7 +198,10 @@
                 savedGeminiKey = storedKey;
                 document.getElementById('geminiKeyInput').value = storedKey;
             }
-            if (savedMode === 'true') toggleMode();
+            if (savedMode === 'false') {
+                isLiveMode = true;
+                toggleMode();
+            }
             if (savedUser) {
                 currentUsername = savedUser;
                 document.getElementById('loggedUsername').innerText = currentUsername;
